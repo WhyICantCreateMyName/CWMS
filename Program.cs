@@ -9,10 +9,6 @@ using System.Text;
 
 Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-SqlMapper.AddTypeHandler(new JsonObjectTypeHandler<Yard>());
-SqlMapper.AddTypeHandler(new JsonObjectTypeHandler<Customer>());
-SqlMapper.AddTypeHandler(new JsonObjectTypeHandler<Contract>());
-SqlMapper.AddTypeHandler(new JsonObjectTypeHandler<InvoiceLine>());
 SqlMapper.AddTypeHandler(new JsonObjectTypeHandler<Role>());
 
 var builder = WebApplication.CreateBuilder(args);

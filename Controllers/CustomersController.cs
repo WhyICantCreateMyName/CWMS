@@ -23,7 +23,7 @@ namespace CWMS_API.Controllers
         public string? Status { get; set; }
     }
 
-    [Route("api/customer")]
+    [Route("customer")]
     [ApiController]
     [Authorize(Roles = "Admin,Dispatcher")]
     public class CustomersController : ControllerBase
@@ -42,14 +42,14 @@ namespace CWMS_API.Controllers
             [FromQuery] int page = 1,
             [FromQuery] int limit = 10,
             [FromQuery] string? keyword = null,
-            [FromQuery] string? status = "Active")
+            [FromQuery] string? status = null)
         {
             if (page < 1) page = 1;
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.ExecuteProcedureQueryAsync<Customer>(
-                "fn_get_customers",
+            var items = await _dbHelper.QueryAsync<Customer>(
+                "SELECT * FROM fn_get_customers(@p_page, @p_limit, @p_keyword, @p_status)",
                 new { p_page = page, p_limit = limit, p_keyword = keyword, p_status = status }
             );
 
@@ -92,6 +92,12 @@ namespace CWMS_API.Controllers
         [HttpPost]
         public async Task<IActionResult> CreateCustomer([FromBody] CreateCustomerRequest request)
         {
+            Console.WriteLine("Creating customer...");
+            Console.WriteLine($"Email: {request.Email}");
+            Console.WriteLine($"Phone: {request.Phone}");
+            Console.WriteLine($"CompanyName: {request.CompanyName}");
+            Console.WriteLine($"TaxCode: {request.TaxCode}");
+
             try
             {
                 await _dbHelper.ExecuteProcedureNonQueryAsync(

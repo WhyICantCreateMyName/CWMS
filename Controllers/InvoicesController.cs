@@ -31,7 +31,7 @@ namespace CWMS_API.Controllers
         public string? PdfUrl { get; set; }
     }
 
-    [Route("api/invoice")]
+    [Route("invoice")]
     [ApiController]
     [Authorize(Roles = "Admin,Accountant")]
     public class InvoicesController : ControllerBase
@@ -57,8 +57,8 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.ExecuteProcedureQueryAsync<Invoice>(
-                "fn_get_invoices",
+            var items = await _dbHelper.QueryAsync<Invoice>(
+                "SELECT * FROM fn_get_invoices(@p_page, @p_limit, @p_customer_id, @p_contract_id, @p_status)",
                 new
                 {
                     p_page = page,

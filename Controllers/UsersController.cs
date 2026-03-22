@@ -106,8 +106,8 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.ExecuteProcedureQueryAsync<User>(
-                "fn_get_users",
+            var items = await _dbHelper.QueryAsync<User>(
+                "SELECT * FROM fn_get_users(@p_page, @p_limit, @p_keyword, @p_status)",
                 new
                 {
                     p_page = page,

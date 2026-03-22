@@ -52,8 +52,8 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.ExecuteProcedureQueryAsync<JobOrder>(
-                "fn_get_job_orders",
+            var items = await _dbHelper.QueryAsync<JobOrder>(
+                "SELECT * FROM fn_get_job_orders(@p_page, @p_limit, @p_iso_code, @p_driver_id, @p_status)",
                 new
                 {
                     p_page = page,

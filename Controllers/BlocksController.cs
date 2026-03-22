@@ -51,8 +51,8 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.ExecuteProcedureQueryAsync<Block>(
-                "fn_get_blocks",
+            var items = await _dbHelper.QueryAsync<Block>(
+                "SELECT * FROM fn_get_blocks(@p_page, @p_limit, @p_keyword, @p_yard_id, @p_status)",
                 new
                 {
                     p_page = page,

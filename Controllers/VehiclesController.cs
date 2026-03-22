@@ -40,14 +40,14 @@ namespace CWMS_API.Controllers
             [FromQuery] int page = 1,
             [FromQuery] int limit = 10,
             [FromQuery] string? keyword = null,
-            [FromQuery] string? status = "Active")
+            [FromQuery] string? status = null)
         {
             if (page < 1) page = 1;
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.ExecuteProcedureQueryAsync<Vehicle>(
-                "fn_get_vehicles",
+            var items = await _dbHelper.QueryAsync<Vehicle>(
+                "SELECT * FROM fn_get_vehicles(@p_page, @p_limit, @p_keyword, @p_status)",
                 new { p_page = page, p_limit = limit, p_keyword = keyword, p_status = status }
             );
 
