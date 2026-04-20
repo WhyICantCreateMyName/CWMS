@@ -1,14 +1,15 @@
-﻿using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
+using System;
+using System.Collections.Generic;
 
-namespace CWMS_API.Models
+namespace CWMS_API.Models;
+
+public partial class Role
 {
-    public class Role
-    {
-        public short RoleId { get; set; }
+    public short RoleId { get; set; }
 
-        public string RoleName { get; set; } = string.Empty;
+    public string RoleName { get; set; } = null!;
 
-        public ICollection<User> Users { get; set; } = new List<User>();
-    }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public virtual ICollection<User> Users { get; set; } = new List<User>();
+
 }

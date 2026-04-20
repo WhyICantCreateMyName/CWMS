@@ -1,12 +1,20 @@
-﻿namespace CWMS_API.Models
+using System;
+using System.Collections.Generic;
+
+namespace CWMS_API.Models;
+
+public partial class Vehicle
 {
-    public class Vehicle
-    {
-        public long TotalCount { get; set; }
-        public int VehicleId { get; set; }
-        public string LicensePlate { get; set; } = string.Empty;
-        public string VehicleType { get; set; } = string.Empty;
-        public bool IsInternal { get; set; }
-        public string Status { get; set; } = string.Empty;
-    }
+    public int VehicleId { get; set; }
+
+    public string LicensePlate { get; set; } = null!;
+
+    public string VehicleType { get; set; } = null!;
+
+    public bool? IsInternal { get; set; }
+
+    public string? Status { get; set; }
+    public DateTime CreateAt { get; set; } = DateTime.UtcNow;
+
+    public virtual ICollection<JobOrder> JobOrders { get; set; } = new List<JobOrder>();
 }

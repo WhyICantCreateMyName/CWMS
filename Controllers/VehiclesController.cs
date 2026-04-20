@@ -1,4 +1,5 @@
-﻿using CWMS_API.Models;
+using CWMS_API.Models;
+using Microsoft.EntityFrameworkCore;
 using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,12 +27,12 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class VehiclesController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
+        private readonly DBContext _context;
         private readonly int _maxLimit;
 
-        public VehiclesController(DbHelper dbHelper, IConfiguration config)
+        public VehiclesController(DBContext context, IConfiguration config)
         {
-            _dbHelper = dbHelper;
+            _context = context;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
@@ -46,12 +47,24 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.QueryAsync<Vehicle>(
-                "SELECT * FROM fn_get_vehicles(@p_page, @p_limit, @p_keyword, @p_status)",
-                new { p_page = page, p_limit = limit, p_keyword = keyword, p_status = status }
-            );
+            var query = _context.Vehicles.AsQueryable();
 
-            var total = items.FirstOrDefault()?.TotalCount ?? 0;
+            if (!string.IsNullOrEmpty(keyword))
+            {
+                query = query.Where(v => v.LicensePlate.Contains(keyword) || v.VehicleType.Contains(keyword));
+            }
+
+            if (!string.IsNullOrEmpty(status))
+            {
+                query = query.Where(v => v.Status == status);
+            }
+
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderByDescending(v => v.CreateAt)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .ToListAsync();
 
             var formattedItems = items.Select(v => new
             {
@@ -68,10 +81,7 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetVehicleById(int id)
         {
-            var vehicle = await _dbHelper.QueryFirstOrDefaultAsync<Vehicle>(
-                "SELECT * FROM fn_get_vehicle(@p_vehicle_id)",
-                new { p_vehicle_id = id }
-            );
+            var vehicle = await _context.Vehicles.FindAsync(id);
 
             if (vehicle == null) return NotFound(new { message = "Vehicle not found" });
 
@@ -90,21 +100,22 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_post_vehicle",
-                    new
-                    {
-                        p_license_plate = request.LicensePlate,
-                        p_vehicle_type = request.VehicleType,
-                        p_is_internal = request.IsInternal
-                    }
-                );
+                var vehicle = new Vehicle
+                {
+                    LicensePlate = request.LicensePlate,
+                    VehicleType = request.VehicleType,
+                    IsInternal = request.IsInternal,
+                    Status = "Active"
+                };
 
-                return Ok(new { message = "Vehicle created successfully" });
+                _context.Vehicles.Add(vehicle);
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Vehicle created successfully", vehicleId = vehicle.VehicleId });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -113,23 +124,21 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_put_vehicle",
-                    new
-                    {
-                        p_vehicle_id = id,
-                        p_license_plate = request.LicensePlate,
-                        p_vehicle_type = request.VehicleType,
-                        p_is_internal = request.IsInternal,
-                        p_status = request.Status
-                    }
-                );
+                var vehicle = await _context.Vehicles.FindAsync(id);
+                if (vehicle == null) return NotFound(new { message = "Vehicle not found" });
+
+                if (request.LicensePlate != null) vehicle.LicensePlate = request.LicensePlate;
+                if (request.VehicleType != null) vehicle.VehicleType = request.VehicleType;
+                if (request.IsInternal.HasValue) vehicle.IsInternal = request.IsInternal.Value;
+                if (request.Status != null) vehicle.Status = request.Status;
+
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Vehicle updated successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -138,16 +147,24 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_delete_vehicle",
-                    new { p_vehicle_id = id }
-                );
+                var vehicle = await _context.Vehicles.FindAsync(id);
+                if (vehicle == null) return NotFound(new { message = "Vehicle not found" });
 
-                return Ok(new { message = "Vehicle deactivated successfully" });
+                // Logic sync from sp_delete_vehicle:
+                bool hasJobs = await _context.JobOrders.AnyAsync(j => j.VehicleId == id);
+                if (hasJobs)
+                {
+                    return BadRequest(new { message = "Cannot delete vehicle because it is used in job orders" });
+                }
+
+                vehicle.Status = "Inactive";
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Vehicle deactivated (Inactive) successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
     }

@@ -1,5 +1,6 @@
-﻿using CWMS_API.Models;
+using CWMS_API.Models;
 using CWMS_API.Utils;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
@@ -27,6 +28,7 @@ namespace CWMS_API.Controllers
         public string? Password { get; set; }
         public string? LicenseClass { get; set; }
         public string? Status { get; set; }
+        public short RoleId { get; set; }
     }
 
     [Route("user")]
@@ -34,34 +36,27 @@ namespace CWMS_API.Controllers
     [Authorize]
     public class UsersController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
+        private readonly DBContext _context;
         private readonly int _maxLimit;
 
-        public UsersController(DbHelper dbHelper, IConfiguration config)
+        public UsersController(DBContext context, IConfiguration config)
         {
-            _dbHelper = dbHelper;
+            _context = context;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
         [HttpPost("register")]
-        //[Authorize(Roles = "Admin")]
         [AllowAnonymous]
         public async Task<IActionResult> Register([FromBody] RegisterRequest request)
         {
-            var userExists = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE username = @Username)",
-                new { Username = request.Username }
-            );
+            var userExists = await _context.Users.AnyAsync(u => u.Username == request.Username);
 
             if (userExists)
             {
                 return BadRequest(new { message = "Username already exists." });
             }
 
-            var roleExists = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM roles WHERE role_id = @RoleId)",
-                new { RoleId = request.RoleId }
-            );
+            var roleExists = await _context.Roles.AnyAsync(r => r.RoleId == request.RoleId);
 
             if (!roleExists)
             {
@@ -72,30 +67,33 @@ namespace CWMS_API.Controllers
 
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_post_user",
-                    new
-                    {
-                        p_username = request.Username,
-                        p_password_hash = passwordHash,
-                        p_full_name = request.FullName,
-                        p_email = request.Email,
-                        p_role_id = request.RoleId,
-                        p_phone = request.Phone,
-                        p_license_class = request.LicenseClass
-                    }
-                );
+                var user = new User
+                {
+                    UserId = Guid.NewGuid(),
+                    Username = request.Username,
+                    PasswordHash = passwordHash,
+                    FullName = request.FullName,
+                    Email = request.Email,
+                    RoleId = request.RoleId,
+                    Phone = request.Phone,
+                    LicenseClass = request.LicenseClass,
+                    Status = "Active",
+                    CreateAt = DateTime.UtcNow
+                };
+
+                _context.Users.Add(user);
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "User registered successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
 
         [HttpGet]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,Dispatcher")]
         public async Task<IActionResult> GetUsers(
             [FromQuery] int page = 1,
             [FromQuery] int limit = 10,
@@ -106,18 +104,24 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.QueryAsync<User>(
-                "SELECT * FROM fn_get_users(@p_page, @p_limit, @p_keyword, @p_status)",
-                new
-                {
-                    p_page = page,
-                    p_limit = limit,
-                    p_keyword = keyword,
-                    p_status = status
-                }
-            );
+            var query = _context.Users.Include(u => u.Role).AsQueryable();
 
-            var total = items.FirstOrDefault()?.TotalCount ?? 0;
+            if (!string.IsNullOrEmpty(keyword))
+            {
+                query = query.Where(u => u.Username.Contains(keyword) || u.FullName.Contains(keyword) || u.Email.Contains(keyword));
+            }
+
+            if (!string.IsNullOrEmpty(status))
+            {
+                query = query.Where(u => u.Status == status);
+            }
+
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderByDescending(u => u.CreateAt)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .ToListAsync();
 
             var formattedItems = items.Select(u => new
             {
@@ -129,7 +133,7 @@ namespace CWMS_API.Controllers
                 u.LicenseClass,
                 u.Status,
                 u.CreateAt,
-                u.Role
+                Role = new { u.Role.RoleId, u.Role.RoleName }
             });
 
             return Ok(new { total, page, limit, data = formattedItems });
@@ -139,13 +143,9 @@ namespace CWMS_API.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> GetUserById(Guid id)
         {
-            var user = await _dbHelper.QueryFirstOrDefaultAsync<User>(
-                "SELECT * FROM fn_get_user(@p_user_id)",
-                new { p_user_id = id }
-            );
+            var user = await _context.Users.Include(u => u.Role).FirstOrDefaultAsync(u => u.UserId == id);
 
             if (user == null) return NotFound(new { message = "User not found." });
-            
 
             return Ok(new
             {
@@ -157,19 +157,16 @@ namespace CWMS_API.Controllers
                 user.LicenseClass,
                 user.Status,
                 user.CreateAt,
-                user.Role
+                Role = new { user.Role.RoleId, user.Role.RoleName }
             });
         }
 
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateUser(Guid id, [FromBody] UpdateUserRequest request)
         {
-            var userExists = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE user_id = @Id)",
-                new { Id = id }
-            );
+            var user = await _context.Users.FindAsync(id);
 
-            if (!userExists) return NotFound(new { message = "User not found." });
+            if (user == null) return NotFound(new { message = "User not found." });
 
             var currentUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             var isAdmin = User.IsInRole("Admin");
@@ -184,33 +181,47 @@ namespace CWMS_API.Controllers
                 return StatusCode(403, new { message = "You do not have permission to modify the status field." });
             }
 
-            string? passwordHash = null;
             if (!string.IsNullOrEmpty(request.Password))
             {
-                passwordHash = BCrypt.Net.BCrypt.HashPassword(request.Password);
+                user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password);
             }
+
+            if (request.FullName != null) user.FullName = request.FullName;
+            if (request.Email != null) user.Email = request.Email;
+            if (request.Phone != null) user.Phone = request.Phone;
+            if (request.LicenseClass != null) user.LicenseClass = request.LicenseClass;
+            if (request.Status != null) user.Status = request.Status;
+            if (request.RoleId > 0) user.RoleId = request.RoleId;
 
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_put_user",
-                    new
-                    {
-                        p_user_id = id,
-                        p_full_name = request.FullName,
-                        p_email = request.Email,
-                        p_phone = request.Phone,
-                        p_license_class = request.LicenseClass,
-                        p_password_hash = passwordHash,
-                        p_status = request.Status
-                    }
-                );
-
+                await _context.SaveChangesAsync();
                 return Ok(new { message = "User updated successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
+        [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> DeleteUser(Guid id)
+        {
+            var user = await _context.Users.FindAsync(id);
+
+            if (user == null) return NotFound(new { message = "User not found." });
+
+            try
+            {
+                user.Status = "Deactivated";
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "User deleted successfully" });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = ex.Message });
             }
         }
     }

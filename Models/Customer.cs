@@ -1,13 +1,26 @@
-﻿namespace CWMS_API.Models
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace CWMS_API.Models;
+
+public partial class Customer
 {
-    public class Customer
-    {
-        public long TotalCount { get; set; }
-        public Guid CustomerId { get; set; }
-        public string? Email { get; set; }
-        public string? Phone { get; set; }
-        public string CompanyName { get; set; } = string.Empty;
-        public string? TaxCode { get; set; }
-        public string Status { get; set; } = string.Empty;
-    }
+    public Guid CustomerId { get; set; }
+
+    public string? Email { get; set; }
+
+    public string? Phone { get; set; }
+
+    public string CompanyName { get; set; } = null!;
+
+    public string? TaxCode { get; set; }
+
+    public string? Status { get; set; }
+
+    [JsonIgnore]
+    public virtual ICollection<Contract> Contracts { get; set; } = new List<Contract>();
+
+    [JsonIgnore]
+    public virtual ICollection<Invoice> Invoices { get; set; } = new List<Invoice>();
 }

@@ -1,4 +1,5 @@
-﻿using CWMS_API.Models;
+using Microsoft.EntityFrameworkCore;
+using CWMS_API.Models;
 using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -36,12 +37,12 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Accountant")]
     public class InvoicesController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
+        private readonly DBContext _context;
         private readonly int _maxLimit;
 
-        public InvoicesController(DbHelper dbHelper, IConfiguration config)
+        public InvoicesController(DBContext context, IConfiguration config)
         {
-            _dbHelper = dbHelper;
+            _context = context;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
@@ -57,19 +58,18 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.QueryAsync<Invoice>(
-                "SELECT * FROM fn_get_invoices(@p_page, @p_limit, @p_customer_id, @p_contract_id, @p_status)",
-                new
-                {
-                    p_page = page,
-                    p_limit = limit,
-                    p_customer_id = customerId,
-                    p_contract_id = contractId,
-                    p_status = status
-                }
-            );
+            var query = _context.Invoices.AsQueryable();
 
-            var total = items.FirstOrDefault()?.TotalCount ?? 0;
+            if (customerId.HasValue) query = query.Where(i => i.CustomerId == customerId);
+            if (contractId.HasValue) query = query.Where(i => i.ContractId == contractId);
+            if (!string.IsNullOrEmpty(status)) query = query.Where(i => i.Status == status);
+
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderByDescending(i => i.CreateAt)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .ToListAsync();
 
             var formattedItems = items.Select(i => new
             {
@@ -95,10 +95,9 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetInvoiceById(Guid id)
         {
-            var invoice = await _dbHelper.QueryFirstOrDefaultAsync<Invoice>(
-                "SELECT * FROM fn_get_invoice(@p_invoice_id)",
-                new { p_invoice_id = id }
-            );
+            var invoice = await _context.Invoices
+                .Include(i => i.InvoiceLines)
+                .FirstOrDefaultAsync(i => i.InvoiceId == id);
 
             if (invoice == null) return NotFound(new { message = "Invoice not found" });
 
@@ -118,7 +117,7 @@ namespace CWMS_API.Controllers
                 invoice.TotalAmount,
                 invoice.Status,
                 invoice.PdfUrl,
-                Lines = string.IsNullOrEmpty(invoice.Lines) ? new List<InvoiceLine>() : JsonSerializer.Deserialize<List<InvoiceLine>>(invoice.Lines)
+                Lines = invoice.InvoiceLines
             });
         }
 
@@ -131,23 +130,22 @@ namespace CWMS_API.Controllers
             if (request.PeriodStart > request.PeriodEnd)
                 return BadRequest(new { message = "Period start date cannot be greater than end date." });
 
-            var contract = await _dbHelper.QueryFirstOrDefaultAsync<Contract>(
-                "SELECT * FROM contracts WHERE contract_id = @Id AND status = 'Active'",
-                new { Id = request.ContractId }
-            );
+            var contract = await _context.Contracts
+                .Include(c => c.Customer)
+                .FirstOrDefaultAsync(c => c.ContractId == request.ContractId && c.Status == "Active");
 
             if (contract == null) return BadRequest(new { message = "Active contract not found." });
 
             decimal subtotal = 0;
-            var processedLines = new List<object>();
+            var invoiceLines = new List<InvoiceLine>();
 
             foreach (var line in request.Lines)
             {
                 decimal unitPrice = line.ChargeType switch
                 {
                     "LoLo_20ft" => contract.Lolo20ftFee,
-                    "LoLo_40ft" => contract.Lolo40ftFee,
-                    "LoLo_45ft" => contract.Lolo45ftFee,
+                    "LoLo_40ft" => contract.Lolo40ft45ftFee,
+                    "LoLo_45ft" => contract.Lolo40ft45ftFee,
                     "Storage_Tier1" => contract.Tier1Fee,
                     "Storage_Tier2" => contract.Tier2Fee,
                     "Storage_Tier3" => contract.Tier3Fee,
@@ -160,15 +158,16 @@ namespace CWMS_API.Controllers
                 decimal totalPrice = line.Quantity * unitPrice;
                 subtotal += totalPrice;
 
-                processedLines.Add(new
+                invoiceLines.Add(new InvoiceLine
                 {
-                    ledger_id = line.LedgerId?.ToString() ?? "",
-                    iso_code = line.IsoCode,
-                    charge_type = line.ChargeType,
-                    description = line.Description,
-                    quantity = line.Quantity,
-                    unit_price = unitPrice,
-                    total_price = totalPrice
+                    LineId = Guid.NewGuid(),
+                    LedgerId = line.LedgerId,
+                    IsoCode = line.IsoCode,
+                    ChargeType = line.ChargeType,
+                    Description = line.Description,
+                    Quantity = line.Quantity,
+                    UnitPrice = unitPrice,
+                    TotalPrice = totalPrice
                 });
             }
 
@@ -176,67 +175,59 @@ namespace CWMS_API.Controllers
             decimal totalAmount = subtotal + vatAmount;
 
             string invoiceNumber = $"INV-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid().ToString()[..4].ToUpper()}";
-            DateTime issueDate = DateTime.Today;
-            DateTime dueDate = issueDate.AddDays(15);
-
-            var linesJson = JsonSerializer.Serialize(processedLines);
+            DateOnly issueDate = DateOnly.FromDateTime(DateTime.Today);
+            DateOnly dueDate = issueDate.AddDays(15);
 
             try
             {
-                var newInvoiceId = await _dbHelper.ExecuteScalarAsync<Guid>(
-                    "SELECT fn_post_invoice(@p_invoice_number, @p_contract_id, @p_customer_id, @p_period_start, @p_period_end, @p_issue_date, @p_due_date, @p_subtotal, @p_vat_rate, @p_vat_amount, @p_total_amount, @p_lines::JSONB)",
-                    new
-                    {
-                        p_invoice_number = invoiceNumber,
-                        p_contract_id = request.ContractId,
-                        p_customer_id = contract.Customer.CustomerId,
-                        p_period_start = request.PeriodStart,
-                        p_period_end = request.PeriodEnd,
-                        p_issue_date = issueDate,
-                        p_due_date = dueDate,
-                        p_subtotal = subtotal,
-                        p_vat_rate = request.VatRate,
-                        p_vat_amount = vatAmount,
-                        p_total_amount = totalAmount,
-                        p_lines = linesJson
-                    }
-                );
+                var invoice = new Invoice
+                {
+                    InvoiceId = Guid.NewGuid(),
+                    InvoiceNumber = invoiceNumber,
+                    ContractId = request.ContractId,
+                    CustomerId = contract.CustomerId,
+                    PeriodStart = DateOnly.FromDateTime(request.PeriodStart),
+                    PeriodEnd = DateOnly.FromDateTime(request.PeriodEnd),
+                    IssueDate = issueDate,
+                    DueDate = dueDate,
+                    Subtotal = subtotal,
+                    VatRate = request.VatRate,
+                    VatAmount = vatAmount,
+                    TotalAmount = totalAmount,
+                    Status = "Draft",
+                    InvoiceLines = invoiceLines
+                };
 
-                return Ok(new { message = "Invoice created successfully", invoiceId = newInvoiceId, invoiceNumber = invoiceNumber });
+                _context.Invoices.Add(invoice);
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Invoice created successfully", invoiceId = invoice.InvoiceId, invoiceNumber = invoiceNumber });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = "Database error.", details = ex.MessageText });
+                return BadRequest(new { message = "Database error.", details = ex.Message });
             }
         }
 
         [HttpPut("{id}/status")]
         public async Task<IActionResult> UpdateInvoiceStatus(Guid id, [FromBody] UpdateInvoiceStatusRequest request)
         {
-            var invoiceExists = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM invoices WHERE invoice_id = @Id)",
-                new { Id = id }
-            );
+            var invoice = await _context.Invoices.FindAsync(id);
 
-            if (!invoiceExists) return NotFound(new { message = "Invoice not found." });
+            if (invoice == null) return NotFound(new { message = "Invoice not found." });
 
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_put_invoice_status",
-                    new
-                    {
-                        p_invoice_id = id,
-                        p_status = request.Status,
-                        p_pdf_url = request.PdfUrl
-                    }
-                );
+                invoice.Status = request.Status;
+                if (request.PdfUrl != null) invoice.PdfUrl = request.PdfUrl;
+
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Invoice status updated successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
     }

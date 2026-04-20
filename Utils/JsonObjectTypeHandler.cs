@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Text.Json;
 using System.Text;
 using Dapper;
@@ -15,9 +15,10 @@ namespace CWMS_API.Utils
             _options = new JsonSerializerOptions
             {
                 PropertyNameCaseInsensitive = true,
-
-                PropertyNamingPolicy = SnakeCaseNamingPolicy.Instance
+                PropertyNamingPolicy = SnakeCaseNamingPolicy.Instance,
+                ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles
             };
+
         }
 
         public override void SetValue(IDbDataParameter parameter, T value)

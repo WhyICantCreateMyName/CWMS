@@ -1,10 +1,17 @@
-﻿namespace CWMS_API.Models
+﻿using System;
+using System.Collections.Generic;
+
+namespace CWMS_API.Models;
+
+public partial class CargoType
 {
-    public class CargoType
-    {
-        public long TotalCount { get; set; }
-        public short TypeId { get; set; }
-        public string TypeName { get; set; } = string.Empty;
-        public string Status { get; set; } = string.Empty;
-    }
+    public short TypeId { get; set; }
+
+    public string? Type { get; set; }
+
+    public string? Status { get; set; }
+
+    public DateTime? CreateAt { get; set; }
+
+    public virtual ICollection<InventoryLedger> InventoryLedgers { get; set; } = new List<InventoryLedger>();
 }

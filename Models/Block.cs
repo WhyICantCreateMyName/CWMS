@@ -1,14 +1,31 @@
-﻿namespace CWMS_API.Models
+using System;
+using System.Collections.Generic;
+
+namespace CWMS_API.Models;
+
+public partial class Block
 {
-    public class Block
-    {
-        public long TotalCount { get; set; }
-        public int BlockId { get; set; }
-        public string BlockName { get; set; } = string.Empty;
-        public decimal WeightLimit { get; set; }
-        public string? Shape { get; set; }
-        public string Status { get; set; } = string.Empty;
-        public Yard? Yard { get; set; }
-        public CargoType? CargoType { get; set; }
-    }
+    public int BlockId { get; set; }
+
+    public string BlockName { get; set; } = null!;
+
+    public decimal DefaultStackWeightLimit { get; set; }
+
+    public int YardId { get; set; }
+
+    public string? Status { get; set; }
+
+    public int? MaxRows { get; set; }
+
+    public int? MaxBays { get; set; }
+
+    public int? MaxTiers { get; set; }
+
+    public decimal PreferredSizeTeu { get; set; }
+
+    public List<int>? Position { get; set; }
+
+    public virtual ICollection<InventoryLedger> InventoryLedgers { get; set; } = new List<InventoryLedger>();
+
+    public virtual Yard Yard { get; set; } = null!;
 }

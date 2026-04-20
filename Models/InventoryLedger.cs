@@ -1,47 +1,45 @@
-﻿using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
+using System;
+using System.Collections.Generic;
 
-namespace CWMS_API.Models
+namespace CWMS_API.Models;
+
+public partial class InventoryLedger
 {
-    [Table("inventory_ledger")]
-    public class InventoryLedger
-    {
-        [Key]
-        [Column("ledger_id")]
-        public Guid LedgerId { get; set; }
+    public Guid LedgerId { get; set; }
 
-        [Required]
-        [MaxLength(11)]
-        [Column("iso_code")]
-        public string IsoCode { get; set; } = string.Empty;
+    public int BlockId { get; set; }
+ 
+    public int? YardId { get; set; }
 
-        [Column("block_id")]
-        public int BlockId { get; set; }
+    public short? TypeId { get; set; }
 
-        [Column("type_id")]
-        public short? TypeId { get; set; }
+    public Guid? JobId { get; set; }
 
-        [Column("gate_in_time")]
-        public DateTimeOffset GateInTime { get; set; }
+    public DateTime GateInTime { get; set; }
 
-        [Column("gate_out_time")]
-        public DateTimeOffset? GateOutTime { get; set; }
+    public DateTime? GateOutTime { get; set; }
 
-        [Required]
-        [MaxLength(20)]
-        [Column("status")]
-        public string Status { get; set; } = string.Empty;
+    public string Status { get; set; } = null!;
 
-        [Column("blocked_bay")]
-        public int? BlockedBay { get; set; }
+    public int? BlockedBay { get; set; }
 
-        // ==========================================
-        // ÁNH XẠ TỌA ĐỘ POINTZ (X, Y, Z)
-        // ==========================================
-        [Column("occupied_pos")]
-        public int[,,]? OccupiedPos { get; set; }
+    public string? OccupiedPos { get; set; }
 
-        [Column("contract_id")]
-        public Guid ContractId { get; set; }
-    }
+    public Guid ContractId { get; set; }
+
+    public decimal CargoWeight { get; set; }
+
+    public string IsoCode { get; set; } = null!;
+
+    public virtual Block Block { get; set; } = null!;
+ 
+    public virtual Yard? Yard { get; set; }
+
+    public virtual Contract Contract { get; set; } = null!;
+
+    public virtual Container IsoCodeNavigation { get; set; } = null!;
+
+    public virtual CargoType? Type { get; set; }
+
+    public virtual JobOrder? Job { get; set; }
 }

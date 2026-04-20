@@ -1,4 +1,5 @@
-﻿using CWMS_API.Models;
+using CWMS_API.Models;
+using Microsoft.EntityFrameworkCore;
 using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,12 +29,12 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class CustomersController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
+        private readonly DBContext _context;
         private readonly int _maxLimit;
 
-        public CustomersController(DbHelper dbHelper, IConfiguration config)
+        public CustomersController(DBContext context, IConfiguration config)
         {
-            _dbHelper = dbHelper;
+            _context = context;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
@@ -48,74 +49,57 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.QueryAsync<Customer>(
-                "SELECT * FROM fn_get_customers(@p_page, @p_limit, @p_keyword, @p_status)",
-                new { p_page = page, p_limit = limit, p_keyword = keyword, p_status = status }
-            );
+            var query = _context.Customers.AsQueryable();
 
-            var total = items.FirstOrDefault()?.TotalCount ?? 0;
+            if (!string.IsNullOrEmpty(keyword))
+                query = query.Where(c => c.CompanyName.Contains(keyword) || c.TaxCode.Contains(keyword));
 
-            var formattedItems = items.Select(c => new
-            {
-                c.CustomerId,
-                c.Email,
-                c.Phone,
-                c.CompanyName,
-                c.TaxCode,
-                c.Status
-            });
+            if (!string.IsNullOrEmpty(status))
+                query = query.Where(c => c.Status == status);
 
-            return Ok(new { total, page, limit, data = formattedItems });
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderBy(c => c.CompanyName)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .ToListAsync();
+
+            return Ok(new { total, page, limit, data = items });
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetCustomerById(Guid id)
         {
-            var customer = await _dbHelper.QueryFirstOrDefaultAsync<Customer>(
-                "SELECT * FROM fn_get_customer(@p_customer_id)",
-                new { p_customer_id = id }
-            );
+            var customer = await _context.Customers.FindAsync(id);
 
             if (customer == null) return NotFound(new { message = "Customer not found" });
 
-            return Ok(new
-            {
-                customer.CustomerId,
-                customer.Email,
-                customer.Phone,
-                customer.CompanyName,
-                customer.TaxCode,
-                customer.Status
-            });
+            return Ok(customer);
         }
 
         [HttpPost]
         public async Task<IActionResult> CreateCustomer([FromBody] CreateCustomerRequest request)
         {
-            Console.WriteLine("Creating customer...");
-            Console.WriteLine($"Email: {request.Email}");
-            Console.WriteLine($"Phone: {request.Phone}");
-            Console.WriteLine($"CompanyName: {request.CompanyName}");
-            Console.WriteLine($"TaxCode: {request.TaxCode}");
-
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_post_customer",
-                    new
-                    {
-                        p_email = request.Email,
-                        p_phone = request.Phone,
-                        p_company_name = request.CompanyName,
-                        p_tax_code = request.TaxCode
-                    }
-                );
+                var customer = new Customer
+                {
+                    CustomerId = Guid.NewGuid(),
+                    CompanyName = request.CompanyName,
+                    TaxCode = request.TaxCode,
+                    Email = request.Email,
+                    Phone = request.Phone,
+                    Status = "Active"
+                };
+
+                _context.Customers.Add(customer);
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Customer created successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -124,24 +108,22 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_put_customer",
-                    new
-                    {
-                        p_customer_id = id,
-                        p_email = request.Email,
-                        p_phone = request.Phone,
-                        p_company_name = request.CompanyName,
-                        p_tax_code = request.TaxCode,
-                        p_status = request.Status
-                    }
-                );
+                var customer = await _context.Customers.FindAsync(id);
+                if (customer == null) return NotFound(new { message = "Customer not found" });
+
+                if (request.CompanyName != null) customer.CompanyName = request.CompanyName;
+                if (request.TaxCode != null) customer.TaxCode = request.TaxCode;
+                if (request.Email != null) customer.Email = request.Email;
+                if (request.Phone != null) customer.Phone = request.Phone;
+                if (request.Status != null) customer.Status = request.Status;
+
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Customer updated successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -150,16 +132,30 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_delete_customer",
-                    new { p_customer_id = id }
-                );
+                var customer = await _context.Customers.FindAsync(id);
+                if (customer == null) return NotFound(new { message = "Customer not found" });
 
-                return Ok(new { message = "Customer deactivated successfully" });
+                // Logic sync from sp_delete_customer:
+                bool hasContracts = await _context.Contracts.AnyAsync(c => c.CustomerId == id);
+                if (hasContracts)
+                {
+                    return BadRequest(new { message = "Cannot delete customer because they have existing contracts" });
+                }
+
+                bool hasInvoices = await _context.Invoices.AnyAsync(i => i.CustomerId == id);
+                if (hasInvoices)
+                {
+                    return BadRequest(new { message = "Cannot delete customer because they have existing invoices" });
+                }
+
+                customer.Status = "Inactive";
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Customer deactivated (Inactive) successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
     }

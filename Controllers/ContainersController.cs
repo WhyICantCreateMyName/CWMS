@@ -1,4 +1,5 @@
-﻿using CWMS_API.Models;
+using CWMS_API.Models;
+using Microsoft.EntityFrameworkCore;
 using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -29,12 +30,12 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class ContainersController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
+        private readonly DBContext _context;
         private readonly int _maxLimit;
 
-        public ContainersController(DbHelper dbHelper, IConfiguration config)
+        public ContainersController(DBContext context, IConfiguration config)
         {
-            _dbHelper = dbHelper;
+            _context = context;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
@@ -50,19 +51,29 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.QueryAsync<Container>(
-                "SELECT * FROM fn_get_containers(@p_page, @p_limit, @p_keyword, @p_state, @p_status)",
-                new
-                {
-                    p_page = page,
-                    p_limit = limit,
-                    p_keyword = keyword,
-                    p_state = state,
-                    p_status = status
-                }
-            );
+            var query = _context.Containers.AsQueryable();
 
-            var total = items.FirstOrDefault()?.TotalCount ?? 0;
+            if (!string.IsNullOrEmpty(keyword))
+            {
+                query = query.Where(c => c.IsoCode.Contains(keyword) || c.SizeType.Contains(keyword));
+            }
+
+            if (!string.IsNullOrEmpty(state))
+            {
+                query = query.Where(c => c.State == state);
+            }
+
+            if (!string.IsNullOrEmpty(status))
+            {
+                query = query.Where(c => c.Status == status);
+            }
+
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderByDescending(c => c.CreateAt)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .ToListAsync();
 
             var formattedItems = items.Select(c => new
             {
@@ -74,17 +85,13 @@ namespace CWMS_API.Controllers
                 c.Status
             });
 
-            Console.WriteLine($"Total: {total}, Page: {page}, Limit: {limit}, Returned Items: {formattedItems.Count()}");
             return Ok(new { total, page, limit, data = formattedItems });
         }
 
         [HttpGet("{isoCode}")]
         public async Task<IActionResult> GetContainerById(string isoCode)
         {
-            var container = await _dbHelper.QueryFirstOrDefaultAsync<Container>(
-                "SELECT * FROM fn_get_container(@p_iso_code)",
-                new { p_iso_code = isoCode }
-            );
+            var container = await _context.Containers.FindAsync(isoCode);
 
             if (container == null) return NotFound(new { message = "Container not found" });
 
@@ -104,23 +111,24 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_post_container",
-                    new
-                    {
-                        p_iso_code = request.IsoCode.Trim(),
-                        p_size_type = request.SizeType,
-                        p_tare_weight = request.TareWeight,
-                        p_max_payload = request.MaxPayload,
-                        p_state = request.State
-                    }
-                );
+                var container = new Container
+                {
+                    IsoCode = request.IsoCode.Trim().ToUpper(),
+                    SizeType = request.SizeType,
+                    TareWeight = request.TareWeight,
+                    MaxPayload = request.MaxPayload,
+                    State = request.State ?? "Empty",
+                    Status = "Active"
+                };
+
+                _context.Containers.Add(container);
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Container created successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -129,24 +137,22 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_put_container",
-                    new
-                    {
-                        p_iso_code = isoCode,
-                        p_size_type = request.SizeType,
-                        p_tare_weight = request.TareWeight,
-                        p_max_payload = request.MaxPayload,
-                        p_state = request.State,
-                        p_status = request.Status
-                    }
-                );
+                var container = await _context.Containers.FindAsync(isoCode);
+                if (container == null) return NotFound(new { message = "Container not found" });
+
+                if (request.SizeType != null) container.SizeType = request.SizeType;
+                if (request.TareWeight.HasValue) container.TareWeight = request.TareWeight.Value;
+                if (request.MaxPayload.HasValue) container.MaxPayload = request.MaxPayload.Value;
+                if (request.State != null) container.State = request.State;
+                if (request.Status != null) container.Status = request.Status;
+
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Container updated successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -155,16 +161,30 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_delete_container",
-                    new { p_iso_code = isoCode }
-                );
+                var container = await _context.Containers.FindAsync(isoCode);
+                if (container == null) return NotFound(new { message = "Container not found" });
 
-                return Ok(new { message = "Container deactivated successfully" });
+                // Logic sync from sp_delete_container:
+                bool inLedger = await _context.InventoryLedgers.AnyAsync(il => il.IsoCode == isoCode);
+                if (inLedger)
+                {
+                    return BadRequest(new { message = "Cannot delete container because it exists in inventory ledger" });
+                }
+
+                bool inJobs = await _context.JobOrders.AnyAsync(j => j.IsoCode == isoCode);
+                if (inJobs)
+                {
+                    return BadRequest(new { message = "Cannot delete container because it is associated with job orders" });
+                }
+
+                container.Status = "Inactive";
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Container deactivated (Inactive) successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                return BadRequest(new { message = ex.Message });
             }
         }
     }

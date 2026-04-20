@@ -1,0 +1,29 @@
+using Microsoft.AspNetCore.Mvc;
+
+namespace CWMS_API.Controllers
+{
+    [ApiController]
+    [Route("file")]
+    public class FilesController : ControllerBase
+    {
+        [HttpGet("download")]
+        public IActionResult DownloadFile([FromQuery]string path)
+        {
+            var filePath = Path.Combine("E:\\DATN\\Image", path);
+
+            if (!System.IO.File.Exists(filePath))
+            {
+                return NotFound(new { message = "File not found!" });
+            }
+
+            var contentType = "application/octet-stream";
+            var extension = Path.GetExtension(filePath).ToLowerInvariant();
+            if (extension == ".png") contentType = "image/png";
+            else if (extension == ".jpg" || extension == ".jpeg") contentType = "image/jpeg";
+            else if (extension == ".pdf") contentType = "application/pdf";
+            else if (extension == ".svg") contentType = "image/svg+xml";
+
+            return PhysicalFile(filePath, contentType, Path.GetFileName(filePath));
+        }
+    }
+}

@@ -15,23 +15,32 @@ var builder = WebApplication.CreateBuilder(args);
 
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-builder.Services.AddScoped<DbHelper>(sp =>
-{
-    if (string.IsNullOrEmpty(connectionString))
-    {
-        throw new InvalidOperationException("Cannot find DefaultConnection in config file.");
-    }
-    return new DbHelper(connectionString);
-});
+builder.Services.AddScoped<CWMS_API.Utils.YardPlanningService>();
+
+
+// builder.Services.AddScoped<YardPlanningService>();
+builder.Services.AddSingleton<CWMS_API.Services.NotificationService>();
 
 
 // Add services to the container.
-builder.Services.AddControllers();
+builder.Services.AddSignalR();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
+    });
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowSpecificOrigins", builder =>
-        builder.WithOrigins("http://localhost:3000", "https://robert-leafiest-kristen.ngrok-free.dev")
+        builder.WithOrigins(
+            "http://localhost:3000",
+            "http://localhost:3001",
+            "http://localhost:3002",
+            "http://localhost:3003",
+            "https://robert-leafiest-kristen.ngrok-free.dev",
+            "http://26.49.193.156:3000"
+        )
                .AllowAnyMethod()
                .AllowAnyHeader()
                .AllowCredentials());
@@ -100,13 +109,20 @@ builder.Services.AddAuthentication(options =>
         ValidateIssuerSigningKey = true,
         IssuerSigningKey = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!)
-        )
+        ),
+        RoleClaimType = System.Security.Claims.ClaimTypes.Role
     };
     options.Events = new JwtBearerEvents
     {
         OnMessageReceived = context =>
         {
-            if (context.Request.Cookies.ContainsKey("jwt_token"))
+            var accessToken = context.Request.Query["access_token"];
+            var path = context.HttpContext.Request.Path;
+            if (!string.IsNullOrEmpty(accessToken) && (path.StartsWithSegments("/hubs")))
+            {
+                context.Token = accessToken;
+            }
+            else if (context.Request.Cookies.ContainsKey("jwt_token"))
             {
                 context.Token = context.Request.Cookies["jwt_token"];
             }
@@ -132,6 +148,9 @@ app.UseCors("AllowSpecificOrigins");
 app.UseAuthentication();
 app.UseAuthorization();
 
+app.MapGet("/health", () => Results.Ok(new { status = "Healthy", timestamp = DateTime.UtcNow }));
+
 app.MapControllers();
+app.MapHub<CWMS_API.Hubs.DriverHub>("/hubs/driver");
 
 app.Run();

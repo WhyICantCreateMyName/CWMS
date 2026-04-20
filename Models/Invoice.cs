@@ -1,25 +1,43 @@
-﻿using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
+using System;
+using System.Collections.Generic;
 
-namespace CWMS_API.Models
+namespace CWMS_API.Models;
+
+public partial class Invoice
 {
-    public class Invoice
-    {
-        public long TotalCount { get; set; }
-        public Guid InvoiceId { get; set; }
-        public string InvoiceNumber { get; set; } = string.Empty;
-        public Guid ContractId { get; set; }
-        public Guid CustomerId { get; set; }
-        public DateTime PeriodStart { get; set; }
-        public DateTime PeriodEnd { get; set; }
-        public DateTime IssueDate { get; set; }
-        public DateTime DueDate { get; set; }
-        public decimal Subtotal { get; set; }
-        public decimal VatRate { get; set; }
-        public decimal VatAmount { get; set; }
-        public decimal TotalAmount { get; set; }
-        public string Status { get; set; } = string.Empty;
-        public string? PdfUrl { get; set; }
-        public string? Lines { get; set; }
-    }
+    public Guid InvoiceId { get; set; }
+
+    public string InvoiceNumber { get; set; } = null!;
+
+    public Guid ContractId { get; set; }
+
+    public Guid CustomerId { get; set; }
+
+    public DateOnly PeriodStart { get; set; }
+
+    public DateOnly PeriodEnd { get; set; }
+
+    public DateOnly IssueDate { get; set; }
+
+    public DateOnly DueDate { get; set; }
+
+    public decimal Subtotal { get; set; }
+
+    public decimal? VatRate { get; set; }
+
+    public decimal VatAmount { get; set; }
+
+    public decimal TotalAmount { get; set; }
+
+    public string? Status { get; set; }
+
+    public string? PdfUrl { get; set; }
+
+    public DateTime? CreateAt { get; set; }
+
+    public virtual Contract Contract { get; set; } = null!;
+
+    public virtual Customer Customer { get; set; } = null!;
+
+    public virtual ICollection<InvoiceLine> InvoiceLines { get; set; } = new List<InvoiceLine>();
 }

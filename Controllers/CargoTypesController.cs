@@ -1,4 +1,5 @@
-﻿using CWMS_API.Models;
+using CWMS_API.Models;
+using Microsoft.EntityFrameworkCore;
 using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,12 +23,12 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin")]
     public class CargoTypesController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
+        private readonly DBContext _context;
         private readonly int _maxLimit;
 
-        public CargoTypesController(DbHelper dbHelper, IConfiguration config)
+        public CargoTypesController(DBContext context, IConfiguration config)
         {
-            _dbHelper = dbHelper;
+            _context = context;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
@@ -42,18 +43,27 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.QueryAsync<CargoType>(
-                "SELECT * FROM fn_get_cargo_types(@p_page, @p_limit, @p_keyword, @p_status)",
-                new { p_page = page, p_limit = limit, p_keyword = keyword, p_status = status }
-            );
+            var query = _context.CargoTypes.AsQueryable();
 
-            var total = items.FirstOrDefault()?.TotalCount ?? 0;
+            if (!string.IsNullOrEmpty(keyword))
+                query = query.Where(t => t.Type.Contains(keyword));
 
-            var formattedItems = items.Select(c => new
+            if (!string.IsNullOrEmpty(status))
+                query = query.Where(t => t.Status == status);
+
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderBy(t => t.TypeId)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .ToListAsync();
+
+            var formattedItems = items.Select(t => new
             {
-                c.TypeId,
-                c.TypeName,
-                c.Status
+                t.TypeId,
+                t.Type,
+                t.Status,
+                t.CreateAt
             });
 
             return Ok(new { total, page, limit, data = formattedItems });
@@ -62,17 +72,14 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetCargoTypeById(short id)
         {
-            var type = await _dbHelper.QueryFirstOrDefaultAsync<CargoType>(
-                "SELECT * FROM fn_get_cargo_type(@p_type_id)",
-                new { p_type_id = id }
-            );
+            var type = await _context.CargoTypes.FindAsync(id);
 
             if (type == null) return NotFound(new { message = "Cargo type not found" });
 
             return Ok(new
             {
                 type.TypeId,
-                type.TypeName,
+                TypeName = type.Type,
                 type.Status
             });
         }
@@ -82,22 +89,21 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_post_cargo_type",
-                    new { p_type = request.TypeName }
-                );
+                var cargoType = new CargoType
+                {
+                    Type = request.TypeName,
+                    Status = "Active",
+                    CreateAt = DateTime.UtcNow
+                };
+
+                _context.CargoTypes.Add(cargoType);
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Cargo type created successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                switch (ex.SqlState)
-                {
-                    case "23505": // unique_violation
-                        return Conflict(new { message = "Cargo type with the same name already exists" });
-                    default:
-                        return BadRequest(new { message = ex.MessageText });
-                }
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -106,29 +112,19 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_put_cargo_type",
-                    new
-                    {
-                        p_type_id = id,
-                        p_type = request.TypeName,
-                        p_status = request.Status
-                    }
-                );
+                var cargoType = await _context.CargoTypes.FindAsync(id);
+                if (cargoType == null) return NotFound(new { message = "Cargo type not found" });
+
+                if (request.TypeName != null) cargoType.Type = request.TypeName;
+                if (request.Status != null) cargoType.Status = request.Status;
+
+                await _context.SaveChangesAsync();
 
                 return Ok(new { message = "Cargo type updated successfully" });
             }
-            catch (PostgresException ex)
+            catch (Exception ex)
             {
-                switch (ex.SqlState)
-                {
-                    case "23505": // unique_violation
-                        return Conflict(new { message = "Cargo type with the same name already exists" });
-                    case "02000": // no_data
-                        return BadRequest(new { message = ex.MessageText });
-                    default:
-                        return BadRequest(new { message = ex.MessageText });
-                }
+                return BadRequest(new { message = ex.Message });
             }
         }
 
@@ -137,22 +133,28 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                await _dbHelper.ExecuteProcedureNonQueryAsync(
-                    "sp_delete_cargo_type",
-                    new { p_type_id = id }
-                );
+                var cargoType = await _context.CargoTypes.FindAsync(id);
+                if (cargoType == null) return NotFound(new { message = "Cargo type not found" });
 
-                return Ok(new { message = "Cargo type deleted or deactivated successfully" });
-            }
-            catch (PostgresException ex)
-            {
-                switch (ex.SqlState)
+                bool inLedger = await _context.InventoryLedgers.AnyAsync(il => il.TypeId == id);
+                bool olderThan1Day = cargoType.CreateAt <= DateTime.UtcNow.AddDays(-1);
+
+                if (inLedger || olderThan1Day)
                 {
-                    case "23503": // foreign_key_violation
-                        return Conflict(new { message = ex.MessageText });
-                    default:
-                        return BadRequest(new { message = ex.MessageText });
+                    cargoType.Status = "Inactive";
+                    await _context.SaveChangesAsync();
+                    return Ok(new { message = "Cargo type deactivated (Inactive) due to existing references or age > 24h" });
                 }
+                else
+                {
+                    _context.CargoTypes.Remove(cargoType);
+                    await _context.SaveChangesAsync();
+                    return Ok(new { message = "Cargo type deleted permanently (created < 24h and no references)" });
+                }
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = ex.Message });
             }
         }
     }

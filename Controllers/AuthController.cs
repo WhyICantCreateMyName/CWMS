@@ -1,4 +1,4 @@
-﻿using CWMS_API.Models;
+using CWMS_API.Models;
 using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity.Data;
@@ -15,18 +15,19 @@ namespace CWMS_API.Controllers
     [ApiController]
     public class AuthController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
         private readonly IConfiguration _config;
+        private readonly DBContext _context;
 
-        public AuthController(DbHelper dbHelper, IConfiguration config)
+        public AuthController(IConfiguration config, DBContext context)
         {
-            _dbHelper = dbHelper;
             _config = config;
+            _context = context;
         }
         public class LoginRequest
         {
             public string Username { get; set; } = string.Empty;
             public string Password { get; set; } = string.Empty;
+            public string? DeviceToken { get; set; }
         }
 
         [HttpGet("info")]
@@ -40,10 +41,9 @@ namespace CWMS_API.Controllers
                 return Unauthorized(new { message = "Invalid token" });
             }
 
-            var user = await _dbHelper.QueryFirstOrDefaultAsync<User>(
-                "SELECT * FROM fn_get_user_info(@p_user_id)",
-                new { p_user_id = Guid.Parse(userId) }
-            );
+            var user = await _context.Users
+                .Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.UserId == Guid.Parse(userId));
 
             if (user == null)
             {
@@ -60,7 +60,8 @@ namespace CWMS_API.Controllers
                 user.LicenseClass,
                 user.Status,
                 user.CreateAt,
-                user.Role
+                user.Role,
+                user.DeviceToken
             });
         }
 
@@ -69,10 +70,9 @@ namespace CWMS_API.Controllers
         {
             Console.WriteLine($"Login attempt for user: {request.Username}");
 
-            var user = await _dbHelper.QueryFirstOrDefaultAsync<User>(
-                "SELECT * FROM fn_auth(@p_username)",
-                new { p_username = request.Username }
-            );
+            var user = await _context.Users
+                .Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.Username == request.Username);
 
             if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
             {
@@ -84,9 +84,43 @@ namespace CWMS_API.Controllers
                 return BadRequest(new { message = "Account is inactive" });
             }
 
+            // Update DeviceToken if provided (Mobile only)
+            var platform = Request.Headers["platform"].ToString();
+            if (platform == "mobile" && !string.IsNullOrEmpty(request.DeviceToken))
+            {
+                var userToUpdate = await _context.Users.FindAsync(user.UserId);
+                if (userToUpdate != null)
+                {
+                    userToUpdate.DeviceToken = request.DeviceToken;
+                    await _context.SaveChangesAsync();
+                }
+            }
+
             var token = GenerateJwtToken(user);
 
-            // Cấu hình Cookie an toàn
+            if (platform == "mobile")
+            {
+                return Ok(new
+                {
+                    message = "Login successful",
+                    token = token,
+                    user = new
+                    {
+                        user.UserId,
+                        user.Username,
+                        user.FullName,
+                        user.Email,
+                        user.Phone,
+                        user.LicenseClass,
+                        user.Status,
+                        user.CreateAt,
+                        user.Role,
+                        DeviceToken = request.DeviceToken
+                    }
+                });
+            }
+
+            // Cấu hình Cookie an toàn cho Web
             var cookieOptions = new CookieOptions
             {
                 HttpOnly = true,
@@ -115,6 +149,25 @@ namespace CWMS_API.Controllers
             });
         }
 
+        [HttpPost("logout")]
+        [Authorize]
+        public IActionResult Logout()
+        {
+            Console.WriteLine("Logout");
+            var cookieOptions = new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.None,
+                Expires = DateTime.UtcNow.AddDays(-1)
+            };
+
+            Response.Cookies.Append("jwt_token", "", cookieOptions);
+
+            return Ok(new { message = "Logged out successfully" });
+        }
+
+
         private string GenerateJwtToken(User user)
         {
             var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
@@ -133,7 +186,7 @@ namespace CWMS_API.Controllers
                 issuer: _config["Jwt:Issuer"],
                 audience: _config["Jwt:Audience"],
                 claims: claims,
-                expires: DateTime.UtcNow.AddDays(1),
+                expires: DateTime.UtcNow.AddDays(30),
                 signingCredentials: credentials
             );
 

@@ -1,4 +1,5 @@
-﻿using CWMS_API.Models;
+using CWMS_API.Models;
+using Microsoft.EntityFrameworkCore;
 using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -47,12 +48,12 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class ContractsController : ControllerBase
     {
-        private readonly DbHelper _dbHelper;
+        private readonly DBContext _context;
         private readonly int _maxLimit;
 
-        public ContractsController(DbHelper dbHelper, IConfiguration config)
+        public ContractsController(DBContext context, IConfiguration config)
         {
-            _dbHelper = dbHelper;
+            _context = context;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
@@ -68,19 +69,29 @@ namespace CWMS_API.Controllers
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var items = await _dbHelper.QueryAsync<Contract>(
-                "SELECT * FROM fn_get_contracts(@p_page, @p_limit, @p_keyword, @p_customer_id, @p_status)",
-                new
-                {
-                    p_page = page,
-                    p_limit = limit,
-                    p_keyword = keyword,
-                    p_customer_id = customerId,
-                    p_status = status
-                }
-            );
+            var query = _context.Contracts.Include(c => c.Customer).AsQueryable();
 
-            var total = items.FirstOrDefault()?.TotalCount ?? 0;
+            if (!string.IsNullOrEmpty(keyword))
+            {
+                query = query.Where(c => c.ContractNumber.Contains(keyword) || c.Customer.CompanyName.Contains(keyword));
+            }
+
+            if (customerId.HasValue)
+            {
+                query = query.Where(c => c.CustomerId == customerId);
+            }
+
+            if (!string.IsNullOrEmpty(status))
+            {
+                query = query.Where(c => c.Status == status);
+            }
+
+            var total = await query.CountAsync();
+            var items = await query
+                .OrderByDescending(c => c.CreateAt)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .ToListAsync();
 
             var formattedItems = items.Select(c => new
             {
@@ -89,8 +100,8 @@ namespace CWMS_API.Controllers
                 c.StartDate,
                 c.EndDate,
                 c.Lolo20ftFee,
-                c.Lolo40ftFee,
-                c.Lolo45ftFee,
+                Lolo40ftFee = c.Lolo40ft45ftFee,
+                Lolo45ftFee = c.Lolo40ft45ftFee,
                 c.FreeDays,
                 c.Tier1MaxDay,
                 c.Tier1Fee,
@@ -108,10 +119,7 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetContractById(Guid id)
         {
-            var contract = await _dbHelper.QueryFirstOrDefaultAsync<Contract>(
-                "SELECT * FROM fn_get_contract(@p_contract_id)",
-                new { p_contract_id = id }
-            );
+            var contract = await _context.Contracts.Include(c => c.Customer).FirstOrDefaultAsync(c => c.ContractId == id);
 
             if (contract == null) return NotFound(new { message = "Contract not found" });
 
@@ -122,8 +130,8 @@ namespace CWMS_API.Controllers
                 contract.StartDate,
                 contract.EndDate,
                 contract.Lolo20ftFee,
-                contract.Lolo40ftFee,
-                contract.Lolo45ftFee,
+                Lolo40ftFee = contract.Lolo40ft45ftFee,
+                Lolo45ftFee = contract.Lolo40ft45ftFee,
                 contract.FreeDays,
                 contract.Tier1MaxDay,
                 contract.Tier1Fee,
@@ -154,145 +162,143 @@ namespace CWMS_API.Controllers
                 return BadRequest(new { message = "Tier 2 max day must be strictly greater than tier 1 max day" });
             }
 
-            var customerExists = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM customers WHERE customer_id = @Id)",
-                new { Id = request.CustomerId }
-            );
+            var customerExists = await _context.Customers.AnyAsync(c => c.CustomerId == request.CustomerId);
 
             if (!customerExists)
             {
                 return BadRequest(new { message = "Customer not found" });
             }
 
-            var contractExists = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM contracts WHERE contract_number = @Num)",
-                new { Num = request.ContractNumber }
-            );
+            var contractExists = await _context.Contracts.AnyAsync(c => c.ContractNumber == request.ContractNumber);
 
             if (contractExists)
             {
                 return BadRequest(new { message = "Contract number already exists" });
             }
 
-            await _dbHelper.ExecuteProcedureNonQueryAsync(
-                "sp_post_contract",
-                new
+            try
+            {
+                var contract = new Contract
                 {
-                    p_customer_id = request.CustomerId,
-                    p_contract_number = request.ContractNumber,
-                    p_start_date = request.StartDate,
-                    p_end_date = request.EndDate,
-                    p_lolo_20ft_fee = request.Lolo20ftFee,
-                    p_lolo_40ft_fee = request.Lolo40ftFee,
-                    p_lolo_45ft_fee = request.Lolo45ftFee,
-                    p_free_days = request.FreeDays,
-                    p_tier1_max_day = request.Tier1MaxDay,
-                    p_tier1_fee = request.Tier1Fee,
-                    p_tier2_max_day = request.Tier2MaxDay, 
-                    p_tier2_fee = request.Tier2Fee,
-                    p_tier3_fee = request.Tier3Fee,
-                    p_reefer_power_fee = request.ReeferPowerFee
-                }
-            );
+                    ContractId = Guid.NewGuid(),
+                    CustomerId = request.CustomerId,
+                    ContractNumber = request.ContractNumber,
+                    StartDate = DateOnly.FromDateTime(request.StartDate),
+                    EndDate = DateOnly.FromDateTime(request.EndDate),
+                    Lolo20ftFee = request.Lolo20ftFee,
+                    Lolo40ft45ftFee = Math.Max(request.Lolo40ftFee, request.Lolo45ftFee),
+                    FreeDays = request.FreeDays,
+                    Tier1MaxDay = request.Tier1MaxDay,
+                    Tier1Fee = request.Tier1Fee,
+                    Tier2MaxDay = request.Tier2MaxDay,
+                    Tier2Fee = request.Tier2Fee,
+                    Tier3Fee = request.Tier3Fee,
+                    ReeferPowerFee = request.ReeferPowerFee,
+                    Status = "Active",
+                    CreateAt = DateTime.UtcNow
+                };
 
-            return Ok(new { message = "Contract created successfully" });
+                _context.Contracts.Add(contract);
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Contract created successfully" });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateContract(Guid id, [FromBody] UpdateContractRequest request)
         {
-            var contractExists = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM contracts WHERE contract_id = @Id)",
-                new { Id = id }
-            );
-
-            if (!contractExists)
+            try
             {
-                return NotFound(new { message = "Contract not found" });
-            }
+                var contract = await _context.Contracts.FindAsync(id);
 
-            if (!string.IsNullOrEmpty(request.ContractNumber))
-            {
-                var numberConflict = await _dbHelper.ExecuteScalarAsync<bool>(
-                    "SELECT EXISTS(SELECT 1 FROM contracts WHERE contract_number = @Num AND contract_id != @Id)",
-                    new { Num = request.ContractNumber, Id = id }
-                );
-
-                if (numberConflict)
+                if (contract == null)
                 {
-                    return BadRequest(new { message = "Contract number already exists" });
+                    return NotFound(new { message = "Contract not found" });
                 }
-            }
 
-            if (request.StartDate.HasValue && request.EndDate.HasValue && request.StartDate > request.EndDate)
-            {
-                return BadRequest(new { message = "Start date cannot be greater than end date" });
-            }
-
-            if (request.Tier1MaxDay.HasValue && request.FreeDays.HasValue && request.Tier1MaxDay <= request.FreeDays)
-            {
-                return BadRequest(new { message = "Tier 1 max day must be strictly greater than free days" });
-            }
-
-            if (request.Tier2MaxDay.HasValue && request.Tier1MaxDay.HasValue && request.Tier2MaxDay <= request.Tier1MaxDay)
-            {
-                return BadRequest(new { message = "Tier 2 max day must be strictly greater than tier 1 max day" });
-            }
-
-            await _dbHelper.ExecuteProcedureNonQueryAsync(
-                "sp_put_contract",
-                new
+                if (!string.IsNullOrEmpty(request.ContractNumber))
                 {
-                    p_contract_id = id,
-                    p_contract_number = request.ContractNumber,
-                    p_start_date = request.StartDate,
-                    p_end_date = request.EndDate,
-                    p_lolo_20ft_fee = request.Lolo20ftFee,
-                    p_lolo_40ft_fee = request.Lolo40ftFee,
-                    p_lolo_45ft_fee = request.Lolo45ftFee,
-                    p_free_days = request.FreeDays,
-                    p_tier1_max_day = request.Tier1MaxDay,
-                    p_tier1_fee = request.Tier1Fee,
-                    p_tier2_max_day = request.Tier2MaxDay,
-                    p_tier2_fee = request.Tier2Fee,
-                    p_tier3_fee = request.Tier3Fee,
-                    p_reefer_power_fee = request.ReeferPowerFee,
-                    p_status = request.Status
-                }
-            );
+                    var numberConflict = await _context.Contracts.AnyAsync(c => c.ContractNumber == request.ContractNumber && c.ContractId != id);
 
-            return Ok(new { message = "Contract updated successfully" });
+                    if (numberConflict)
+                    {
+                        return BadRequest(new { message = "Contract number already exists" });
+                    }
+                    contract.ContractNumber = request.ContractNumber;
+                }
+
+                if (request.StartDate.HasValue) contract.StartDate = DateOnly.FromDateTime(request.StartDate.Value);
+                if (request.EndDate.HasValue) contract.EndDate = DateOnly.FromDateTime(request.EndDate.Value);
+
+                if (contract.StartDate > contract.EndDate)
+                {
+                    return BadRequest(new { message = "Start date cannot be greater than end date" });
+                }
+
+                if (request.Lolo20ftFee.HasValue) contract.Lolo20ftFee = request.Lolo20ftFee.Value;
+                if (request.Lolo40ftFee > 0 || request.Lolo45ftFee > 0)
+                {
+                    contract.Lolo40ft45ftFee = Math.Max(request.Lolo40ftFee, request.Lolo45ftFee);
+                }
+
+                if (request.FreeDays.HasValue) contract.FreeDays = request.FreeDays.Value;
+                if (request.Tier1MaxDay.HasValue) contract.Tier1MaxDay = request.Tier1MaxDay.Value;
+                if (request.Tier1Fee.HasValue) contract.Tier1Fee = request.Tier1Fee.Value;
+                if (request.Tier2MaxDay.HasValue) contract.Tier2MaxDay = request.Tier2MaxDay.Value;
+                if (request.Tier2Fee.HasValue) contract.Tier2Fee = request.Tier2Fee.Value;
+                if (request.Tier3Fee.HasValue) contract.Tier3Fee = request.Tier3Fee.Value;
+                if (request.ReeferPowerFee.HasValue) contract.ReeferPowerFee = request.ReeferPowerFee.Value;
+                if (request.Status != null) contract.Status = request.Status;
+
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Contract updated successfully" });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteContract(Guid id)
         {
-            var hasLedger = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM inventory_ledger WHERE contract_id = @Id)",
-                new { Id = id }
-            );
-
-            if (hasLedger)
+            try
             {
-                return BadRequest(new { message = "Cannot delete contract because it exists in inventory ledger" });
+                var contract = await _context.Contracts
+                    .Include(c => c.InventoryLedgers)
+                    .Include(c => c.Invoices)
+                    .FirstOrDefaultAsync(c => c.ContractId == id);
+
+                if (contract == null)
+                {
+                    return NotFound(new { message = "Contract not found" });
+                }
+
+                if (contract.InventoryLedgers.Any())
+                {
+                    return BadRequest(new { message = "Cannot delete contract because it exists in inventory ledger" });
+                }
+
+                if (contract.Invoices.Any())
+                {
+                    return BadRequest(new { message = "Cannot delete contract because it has associated invoices" });
+                }
+
+                contract.Status = "Deactivated";
+                await _context.SaveChangesAsync();
+
+                return Ok(new { message = "Contract deactivated successfully" });
             }
-
-            var hasInvoices = await _dbHelper.ExecuteScalarAsync<bool>(
-                "SELECT EXISTS(SELECT 1 FROM invoices WHERE contract_id = @Id)",
-                new { Id = id }
-            );
-
-            if (hasInvoices)
+            catch (Exception ex)
             {
-                return BadRequest(new { message = "Cannot delete contract because it has associated invoices" });
+                return BadRequest(new { message = ex.Message });
             }
-
-            await _dbHelper.ExecuteProcedureNonQueryAsync(
-                "sp_delete_contract",
-                new { p_contract_id = id }
-            );
-
-            return Ok(new { message = "Contract deactivated successfully" });
         }
     }
 }
