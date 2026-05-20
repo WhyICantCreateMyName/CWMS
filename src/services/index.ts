@@ -9,3 +9,8 @@ export * as JobOrderApi from "./jobOrder";
 export * as YardApi from "./yard";
 export * as BlockApi from "./block";
 export * as VehicleApi from "./vehicle";
+export * as IotDeviceApi from "./iotDevice";
+export * as InventoryLedgerApi from "./inventoryLedger";
+export * as MapApi from "./map";
+export * as PortalApi from "./portal";
+export * as StatisticApi from "./statistic";

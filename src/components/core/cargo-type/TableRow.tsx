@@ -1,6 +1,5 @@
 import TableActionButton from "@/components/ui/button/TableActionButton";
 import { TableRow, TableCell } from "@/components/ui/table";
-import { Toast } from "@/context/ToastContext";
 import { useCargoType } from "@/hooks/useCargoType";
 import { CargoTypeInterface } from "@/types";
 import { useState } from "react";
@@ -8,8 +7,12 @@ import StatusChangeButton from "@/components/ui/button/StatusChangeButton";
 import Input from "@/components/form/input/InputField";
 
 type FormData = {
-    typeName: string;
+    type: string;
     status: string;
+    minTemperature?: string;
+    maxTemperature?: string;
+    minHumidity?: string;
+    maxHumidity?: string;
 }
 
 export default function Row({
@@ -24,7 +27,14 @@ export default function Row({
     setIsCreating?: (value: boolean) => void;
 }) {
     const [isEditing, setIsEditing] = useState(false);
-    const [formData, setFormData] = useState<FormData>({ typeName: item?.typeName || "", status: item?.status || "Active" });
+    const [formData, setFormData] = useState<FormData>({ 
+        type: item?.type || "", 
+        status: item?.status || "Active",
+        minTemperature: item?.minTemperature?.toString() || "",
+        maxTemperature: item?.maxTemperature?.toString() || "",
+        minHumidity: item?.minHumidity?.toString() || "",
+        maxHumidity: item?.maxHumidity?.toString() || "",
+    });
     const [isEdited, setIsEdited] = useState(false);
 
     const { createCargoType, isCreatingCargoType, createError, updateCargoType, isUpdatingCargoType, updateError, deleteCargoType, isDeletingCargoType, deleteError } = useCargoType();
@@ -35,73 +45,40 @@ export default function Row({
     }
 
     const handleCreateSubmit = async () => {
-        const result = await createCargoType({ typeName: formData.typeName });
-        setIsCreating?.(false);
+        const result = await createCargoType({
+            type: formData.type,
+            minTemperature: formData.minTemperature ? parseFloat(formData.minTemperature) : undefined,
+            maxTemperature: formData.maxTemperature ? parseFloat(formData.maxTemperature) : undefined,
+            minHumidity: formData.minHumidity ? parseFloat(formData.minHumidity) : undefined,
+            maxHumidity: formData.maxHumidity ? parseFloat(formData.maxHumidity) : undefined
+        });
+        
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã thêm mới loại hàng hóa "${formData.typeName}"!`,
-                variant: "success",
-            });
-        }
-        else if (result === 409) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Loại hàng hóa "${formData.typeName}" đã tồn tại!`,
-                variant: "error",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi thêm mới loại hàng hóa "${formData.typeName}"!`,
-                variant: "error",
-            });
+            setIsCreating?.(false);
+            mutate?.();
         }
     }
 
     const handleUpdateSubmit = async () => {
-        const result = item && await updateCargoType({ typeId: item.typeId, typeName: formData.typeName, status: formData.status });
+        const result = item && await updateCargoType({
+            typeId: item.typeId,
+            type: formData.type,
+            status: formData.status,
+            minTemperature: formData.minTemperature ? parseFloat(formData.minTemperature) : undefined,
+            maxTemperature: formData.maxTemperature ? parseFloat(formData.maxTemperature) : undefined,
+            minHumidity: formData.minHumidity ? parseFloat(formData.minHumidity) : undefined,
+            maxHumidity: formData.maxHumidity ? parseFloat(formData.maxHumidity) : undefined
+        });
         if (result === 200) {
             setIsEditing(false);
-            Toast.show({
-                title: "Thành công",
-                message: `Đã cập nhật loại hàng hóa "${formData.typeName}"!`,
-                variant: "success",
-            });
-        }
-        else if (result === 409) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Loại hàng hóa "${formData.typeName}" đã tồn tại!`,
-                variant: "error",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi cập nhật loại hàng hóa "${formData.typeName}"!`,
-                variant: "error",
-            });
+            mutate?.();
         }
     }
 
     const handleDeleteSubmit = async () => {
         const result = item && await deleteCargoType({ typeId: item.typeId });
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã xóa loại hàng hóa "${formData.typeName}"!`,
-                variant: "success",
-            });
             mutate?.();
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi xóa loại hàng hóa "${formData.typeName}"!`,
-                variant: "error",
-            });
         }
     }
 
@@ -127,8 +104,8 @@ export default function Row({
             <TableCell className="px-4 py-3 text-gray-500 text-start text-theme-sm dark:text-gray-400">
                 <Input
                     variant="table"
-                    name="typeName"
-                    value={formData.typeName}
+                    name="type"
+                    value={formData.type}
                     onChange={handleFormDataChange}
                     disabled={!isEditing && !!item}
                     placeholder="Tên loại hàng..."
@@ -140,6 +117,52 @@ export default function Row({
                     onChange={(newStatus) => setFormData({ ...formData, status: newStatus })}
                     disabled={!isEditing && !!item}
                 />
+            </TableCell>
+            <TableCell className="px-4 py-3 text-gray-500 text-center text-theme-sm dark:text-gray-400">
+                <div className="flex items-center gap-2">
+                    <Input
+                        variant="table"
+                        name="minTemperature"
+                        type="number"
+                        value={formData.minTemperature}
+                        onChange={handleFormDataChange}
+                        disabled={!isEditing && !!item}
+                        placeholder="Min"
+                    />
+                    <span className="text-gray-400">—</span>
+                    <Input
+                        variant="table"
+                        name="maxTemperature"
+                        type="number"
+                        value={formData.maxTemperature}
+                        onChange={handleFormDataChange}
+                        disabled={!isEditing && !!item}
+                        placeholder="Max"
+                    />
+                </div>
+            </TableCell>
+            <TableCell className="px-4 py-3 text-gray-500 text-center text-theme-sm dark:text-gray-400">
+                <div className="flex items-center gap-2">
+                    <Input
+                        variant="table"
+                        name="minHumidity"
+                        type="number"
+                        value={formData.minHumidity}
+                        onChange={handleFormDataChange}
+                        disabled={!isEditing && !!item}
+                        placeholder="Min %"
+                    />
+                    <span className="text-gray-400">—</span>
+                    <Input
+                        variant="table"
+                        name="maxHumidity"
+                        type="number"
+                        value={formData.maxHumidity}
+                        onChange={handleFormDataChange}
+                        disabled={!isEditing && !!item}
+                        placeholder="Max %"
+                    />
+                </div>
             </TableCell>
         </TableRow>
     )

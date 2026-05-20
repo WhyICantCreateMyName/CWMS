@@ -3,13 +3,13 @@ import { VehicleInterface, PaginationResponse, QueryParams } from "@/types";
 import { useState } from "react";
 import useSWR, { mutate } from "swr";
 import useSWRMutation from "swr/mutation";
+import { Toast } from "@/context/ToastContext";
 
 export const useVehicles = (params: QueryParams) => {
     return useSWR(
         ["vehicles", params],
         async () => {
             const result = await VehicleApi.getVehicles(params);
-            console.log(result);
             return result.status === 200 ? result.data as PaginationResponse<VehicleInterface.Vehicle> : { data: [], limit: 0, page: 1, total: 0 };
         },
         {
@@ -24,7 +24,12 @@ export const useVehicle = () => {
         "createVehicle",
         async (_key: string, { arg }: { arg: VehicleInterface.CreateVehicle }) => {
             const result = await VehicleApi.createVehicle(arg);
-            mutate(["vehicles", { page: 1, status }], undefined, { revalidate: true });
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới phương tiện!", variant: "success" });
+                mutate(["vehicles", { page: 1, status: "" }], undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới phương tiện!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -32,6 +37,11 @@ export const useVehicle = () => {
         "updateVehicle",
         async (_key: string, { arg }: { arg: { vehicleId: number; data: VehicleInterface.UpdateVehicle } }) => {
             const result = await VehicleApi.updateVehicle(arg.vehicleId, arg.data);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật phương tiện!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật phương tiện!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -39,6 +49,11 @@ export const useVehicle = () => {
         "deleteVehicle",
         async (_key: string, { arg }: { arg: { vehicleId: number } }) => {
             const result = await VehicleApi.deleteVehicle(arg.vehicleId);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã xóa phương tiện!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa phương tiện!", variant: "error" });
+            }
             return result.status;
         }
     )

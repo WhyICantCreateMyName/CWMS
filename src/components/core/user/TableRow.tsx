@@ -2,7 +2,6 @@ import Input from "@/components/form/input/InputField";
 import Select from "@/components/form/Select";
 import TableActionButton from "@/components/ui/button/TableActionButton";
 import { TableRow, TableCell } from "@/components/ui/table";
-import { Toast } from "@/context/ToastContext";
 import { useUser } from "@/hooks/useUser";
 import { UserInterface } from "@/types";
 import { useState } from "react";
@@ -58,11 +57,7 @@ export default function Row({
 
     const handleCreateSubmit = async () => {
         if (!formData.password) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Mật khẩu không được bỏ trống!`,
-                variant: "error",
-            });
+            // Can add local UI error state here if needed
             return;
         }
         const result = await createUser({
@@ -74,28 +69,10 @@ export default function Row({
             licenseClass: formData.licenseClass,
             email: formData.email,
         });
-        setIsCreating?.(false);
+
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã thêm mới tài khoản "${formData.fullName}"!`,
-                variant: "success",
-            });
+            setIsCreating?.(false);
             mutate?.();
-        }
-        else if (result === 409) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Tài khoản "${formData.fullName}" đã tồn tại!`,
-                variant: "error",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi thêm mới tài khoản "${formData.fullName}"!`,
-                variant: "error",
-            });
         }
     }
 
@@ -103,37 +80,14 @@ export default function Row({
         const result = item && await updateUser({ userId: item.userId, data: { ...formData } });
         if (result === 200) {
             setIsEditing(false);
-            Toast.show({
-                title: "Thành công",
-                message: `Đã cập nhật tài khoản "${formData.fullName}"!`,
-                variant: "success",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi cập nhật tài khoản "${formData.fullName}"!`,
-                variant: "error",
-            });
+            mutate?.();
         }
     }
 
     const handleDeleteSubmit = async () => {
         const result = item && await deleteUser({ userId: item.userId });
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã xóa tài khoản "${formData.fullName}"!`,
-                variant: "success",
-            });
             mutate?.();
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi xóa tài khoản "${formData.fullName}"!`,
-                variant: "error",
-            });
         }
     }
 
@@ -187,7 +141,7 @@ export default function Row({
                 >
                     <option value={1}>Admin</option>
                     <option value={2}>Điều phối viên</option>
-                    <option value={3}>Quản lý kho</option>
+                    <option value={3}>Bảo vệ cổng</option>
                     <option value={4}>Tài xế</option>
                 </select>
             </TableCell>

@@ -5,9 +5,31 @@ import UserDropdown from "@/components/header/UserDropdown";
 import { useSidebar } from "@/context/SidebarContext";
 import Image from "next/image";
 import Link from "next/link";
-import React, { useState ,useEffect,useRef} from "react";
+import { useIotDeviceStatus } from "@/hooks/useIotDevice";
+import { Volume2, VolumeX } from "lucide-react";
+import { useAuthContext } from "@/context/AuthContext";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 
 const AppHeader: React.FC = () => {
+  const { user } = useAuthContext();
+  const { data: iotStatus } = useIotDeviceStatus();
+  const [isMuted, setIsMuted] = useState(false);
+
+  const hasWarning = useMemo(() => {
+    return iotStatus?.some(s => s.isWarning) || false;
+  }, [iotStatus]);
+
+  useEffect(() => {
+    const muted = localStorage.getItem("alert-muted") === "true";
+    setIsMuted(muted);
+  }, []);
+
+  const toggleMute = () => {
+    const newMuted = !isMuted;
+    setIsMuted(newMuted);
+    localStorage.setItem("alert-muted", String(newMuted));
+    window.dispatchEvent(new Event("storage"));
+  };
   const [isApplicationMenuOpen, setApplicationMenuOpen] = useState(false);
 
   const { isMobileOpen, toggleSidebar, toggleMobileSidebar } = useSidebar();
@@ -161,12 +183,17 @@ const AppHeader: React.FC = () => {
           } items-center justify-between w-full gap-4 px-5 py-4 lg:flex shadow-theme-md lg:justify-end lg:px-0 lg:shadow-none`}
         >
           <div className="flex items-center gap-2 2xsm:gap-3">
-            {/* <!-- Dark Mode Toggler --> */}
+            {hasWarning && user?.role?.roleName !== "Admin" && (
+              <button
+                onClick={toggleMute}
+                className={`p-2 rounded-full transition-all ${!isMuted ? "bg-red-100 text-red-600 animate-bounce dark:bg-red-900/30" : "bg-gray-100 text-gray-500 dark:bg-gray-800"}`}
+                title={isMuted ? "Bật âm thanh cảnh báo" : "Tắt âm thanh cảnh báo"}
+              >
+                {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+              </button>
+            )}
             <ThemeToggleButton />
-            {/* <!-- Dark Mode Toggler --> */}
-
-           <NotificationDropdown /> 
-            {/* <!-- Notification Menu Area --> */}
+            <NotificationDropdown /> 
           </div>
           {/* <!-- User Area --> */}
           <UserDropdown /> 

@@ -18,9 +18,8 @@ class SocketService {
         }
 
         this.connection = new HubConnectionBuilder()
-            .withUrl(`${this.baseUrl}/hubs/driver`, {
-                // SignalR will automatically send cookies if on same domain
-                withCredentials: true 
+            .withUrl(`${constants.url.api.core.production}/hubs/driver`, {
+                withCredentials: true
             })
             .withAutomaticReconnect()
             .configureLogging(LogLevel.Information)
@@ -40,7 +39,7 @@ class SocketService {
         if (!this.connection || this.connection.state === HubConnectionState.Disconnected) {
             await this.connect();
         }
-        
+
         // Polling wait if connecting
         while ((this.connection?.state as HubConnectionState) === HubConnectionState.Connecting) {
             await new Promise(resolve => setTimeout(resolve, 100));

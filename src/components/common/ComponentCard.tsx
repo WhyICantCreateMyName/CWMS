@@ -1,20 +1,17 @@
 "use client";
-
 import React, { useState } from "react";
-import Button from "../ui/button/Button";
-import { VerticalDots } from "@/icons";
-import { Dropdown } from "../ui/dropdown/Dropdown";
+import { MoreVertical, MoreHorizontal, Plus } from "lucide-react";
 
 interface ComponentCardProps {
     title: string;
     children: React.ReactNode;
-    className?: string; // Additional custom classes for styling
-    desc?: string; // Description text
+    className?: string;
+    desc?: string;
     createButton?: boolean;
     optionButton?: boolean;
     onCreateButtonClick?: () => void;
     options?: React.ReactNode;
-
+    actions?: React.ReactNode[];
 }
 
 const ComponentCard: React.FC<ComponentCardProps> = ({
@@ -26,15 +23,16 @@ const ComponentCard: React.FC<ComponentCardProps> = ({
     onCreateButtonClick,
     optionButton,
     options,
+    actions = [],
 }) => {
     const [isOpen, setIsOpen] = useState(false);
+    const [isActionsOpen, setIsActionsOpen] = useState(false);
 
     return (
         <div
             className={`rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03] ${className}`}
         >
-            {/* Card Header */}
-            <div className="flex justify-between">
+            <div className="flex justify-between items-start">
                 <div className="px-6 py-5">
                     <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
                         {title}
@@ -45,26 +43,76 @@ const ComponentCard: React.FC<ComponentCardProps> = ({
                         </p>
                     )}
                 </div>
-                <div className="flex items-center mr-6 relative">
-                    {createButton && (
-                        <Button className="!block h-fit w-fit !px-3 !py-2 self-center" onClick={onCreateButtonClick}>Thêm mới</Button>
-                    )}
+
+                <div className="flex items-center gap-2 pr-4 pt-4">
+                    <div className="hidden md:flex items-center gap-2">
+                        {actions.map((action, index) => (
+                            <div key={index}>{action}</div>
+                        ))}
+                        {createButton && (
+                            <button
+                                onClick={onCreateButtonClick}
+                                className="flex h-9 items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600"
+                            >
+                                <Plus className="h-4 w-4" />
+                                <span>Thêm mới</span>
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="md:hidden relative">
+                        <button
+                            onClick={() => setIsActionsOpen(!isActionsOpen)}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                        >
+                            <MoreVertical className="h-4 w-4" />
+                        </button>
+
+                        {isActionsOpen && (
+                            <div className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-800">
+                                <div className="flex flex-col gap-1">
+                                    {actions.map((action, index) => (
+                                        <div key={index} className="w-full text-left" onClick={() => setIsActionsOpen(false)}>
+                                            {action}
+                                        </div>
+                                    ))}
+                                    {createButton && (
+                                        <button
+                                            onClick={() => {
+                                                onCreateButtonClick?.();
+                                                setIsActionsOpen(false);
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+                                        >
+                                            <Plus className="h-4 w-4" />
+                                            <span>Thêm mới</span>
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
                     {optionButton && (
                         <div className="relative">
-                            <Button className="!block h-fit !bg-transparent !shadow-none dropdown-toggle" onClick={() => setIsOpen(!isOpen)}>
-                                <VerticalDots className="fill-gray-800 dark:fill-white/90" />
-                            </Button>
-                            <Dropdown className="w-[200px] py-2 pr-4 pl-2" isOpen={isOpen} onClose={() => setIsOpen(false)}>
-                                {options}
-                            </Dropdown>
+                            <button
+                                onClick={() => setIsOpen(!isOpen)}
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                            >
+                                <MoreHorizontal className="h-4 w-4" />
+                            </button>
+
+                            {isOpen && (
+                                <div className="absolute right-0 top-full z-50 mt-2 w-52 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-800">
+                                    {options}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
             </div>
 
-
-            {/* Card Body */}
-            <div className="p-4 border-t border-gray-100 dark:border-gray-800 sm:p-6">
+            <div className="p-6">
                 <div className="space-y-6">{children}</div>
             </div>
         </div>

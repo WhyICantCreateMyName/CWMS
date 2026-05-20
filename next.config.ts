@@ -8,7 +8,8 @@ const nextConfig: NextConfig = {
       use: ["@svgr/webpack"],
     });
     return config;
-  }
+  },
+  allowedDevOrigins: ['www.thanhcanghaiphong.online'],
 };
 
 export default nextConfig;

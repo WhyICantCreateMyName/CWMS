@@ -4,6 +4,9 @@ import { AuthApi } from "@/services";
 import { useEffect } from "react";
 import useSWR from "swr";
 import useSWRMutation from "swr/mutation";
+import { useRouter } from "next/navigation";
+import { Toast } from "@/context/ToastContext";
+import constants from "@/constants";
 
 export default function useAuth() {
     const { data: user, isLoading, error, mutate } = useSWR('userData',
@@ -26,6 +29,8 @@ export default function useAuth() {
         }
     );
 
+    const router = useRouter();
+
     const { trigger: Login, isMutating: isLoggingIn } = useSWRMutation(
         "Login",
         async (
@@ -37,17 +42,42 @@ export default function useAuth() {
                 }
             }
         ) => {
-            const res = await AuthApi.login(arg.username, arg.password);
-            mutate();
-            return res;
+            const result = await AuthApi.login(arg.username, arg.password);
+
+            if (result?.status === 200) {
+                const roleName: string = result.data?.user?.role?.roleName ?? "";
+                if (roleName === "Admin" || roleName === "Dispatcher") {
+                    await mutate();
+                    router.push(roleName === "Admin" ? "/" : "/dispatcher");
+                } else {
+                    Toast.show({
+                        title: "Không có quyền truy cập",
+                        message: "Tài khoản không có quyền đăng nhập vào hệ thống!",
+                        variant: "error",
+                    });
+                }
+            } else {
+                Toast.show({
+                    title: "Đăng nhập thất bại",
+                    message: result.data?.message || "Tên đăng nhập hoặc mật khẩu không chính xác!",
+                    variant: "error",
+                });
+            }
+            return result;
         }
     )
     const { trigger: Logout, isMutating: isLoggingOut } = useSWRMutation(
         "Logout",
         async (_key: string) => {
-            const res = await AuthApi.logout();
-            mutate(null, false);
-            return res;
+            try {
+                const res = await AuthApi.logout();
+                return res;
+            } catch (error) {
+                console.error("Logout API error:", error);
+            } finally {
+                mutate(null, false);
+                router.push(constants.routes.signIn);
+            }
         }
     )
 

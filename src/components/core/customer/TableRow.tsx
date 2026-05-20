@@ -2,7 +2,6 @@
 
 import TableActionButton from "@/components/ui/button/TableActionButton";
 import { TableRow, TableCell } from "@/components/ui/table";
-import { Toast } from "@/context/ToastContext";
 import { useCustomer } from "@/hooks/useCustomer";
 import { ChevronLeftIcon } from "@/icons";
 import { CustomerInterface } from "@/types";
@@ -54,21 +53,10 @@ export default function CustomerRow({
 
     const handleCreateSubmit = async () => {
         const result = await createCustomer(formData as CustomerInterface.CreateCustomer);
-        setIsCreating?.(false);
+        
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã thêm mới khách hàng "${formData.companyName}"!`,
-                variant: "success",
-            });
+            setIsCreating?.(false);
             mutate?.();
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi thêm mới khách hàng "${formData.companyName}"!`,
-                variant: "error",
-            });
         }
     }
 
@@ -76,37 +64,14 @@ export default function CustomerRow({
         const result = item && await updateCustomer({ id: item.customerId, data: formData });
         if (result === 200) {
             setIsEditing(false);
-            Toast.show({
-                title: "Thành công",
-                message: `Đã cập nhật khách hàng "${formData.companyName}"!`,
-                variant: "success",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi cập nhật khách hàng "${formData.companyName}"!`,
-                variant: "error",
-            });
+            mutate?.();
         }
     }
 
     const handleDeleteSubmit = async () => {
         const result = item && await deleteCustomer({ id: item.customerId });
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã xóa khách hàng "${formData.companyName}"!`,
-                variant: "success",
-            });
             mutate?.();
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi xóa khách hàng "${formData.companyName}"!`,
-                variant: "error",
-            });
         }
     }
 

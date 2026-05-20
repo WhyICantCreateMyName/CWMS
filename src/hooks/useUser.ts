@@ -3,6 +3,7 @@ import { UserInterface, PaginationResponse, QueryParams } from "@/types";
 import { useState } from "react";
 import useSWR, { mutate } from "swr";
 import useSWRMutation from "swr/mutation";
+import { Toast } from "@/context/ToastContext";
 
 export const useUsers = (params: QueryParams) => {
     return useSWR(
@@ -24,7 +25,12 @@ export const useUser = () => {
         "createUser",
         async (_key: string, { arg }: { arg: UserInterface.Register }) => {
             const result = await UserApi.createUser(arg);
-            mutate(["users", { page: 1, status }], undefined, { revalidate: true });
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới tài khoản!", variant: "success" });
+                mutate(["users", { page: 1, status: "" }], undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới tài khoản!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -32,6 +38,11 @@ export const useUser = () => {
         "updateUser",
         async (_key: string, { arg }: { arg: { userId: string; data: UserInterface.UpdateUser } }) => {
             const result = await UserApi.updateUser(arg.userId, arg.data);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật tài khoản!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật tài khoản!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -39,6 +50,11 @@ export const useUser = () => {
         "deleteUser",
         async (_key: string, { arg }: { arg: { userId: string } }) => {
             const result = await UserApi.deleteUser(arg.userId);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã xóa tài khoản!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa tài khoản!", variant: "error" });
+            }
             return result.status;
         }
     )

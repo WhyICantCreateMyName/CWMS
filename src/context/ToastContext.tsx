@@ -1,6 +1,7 @@
 "use client";
 
 import Alert from "@/components/ui/alert/Alert";
+import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 
 type ToastOptions = {
@@ -11,6 +12,7 @@ type ToastOptions = {
     linkHref?: string;
     linkText?: string;
     variant?: "success" | "error" | "warning" | "info";
+    disableClickToClose?: boolean;
 }
 
 type ToastItem = ToastOptions & {
@@ -61,24 +63,33 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
         <>
             {children}
             <div className={"fixed top-6 right-6 z-[9999999] flex flex-col gap-3 pointer-events-none"}>
-                {toasts.map((toast) => (
-                    <div
-                        key={toast.id}
-                        onClick={() => handleClose(toast.id)}
-                        className="group rounded-lg w-80 flex gap-4 cursor-pointer transition-all duration-300 hover:-translate-y-1 pointer-events-auto"
-                    >
-                        <Alert
-                            variant={toast.variant ?? "success"}
-                            title={toast.title}
-                            message={toast.message}
-                            showLink={toast.showLink}
-                            linkHref={toast.linkHref}
-                            linkText={toast.linkText}
-                            onClose={() => handleClose(toast.id)}
+                {toasts.map((toast) => {
+                    const content = (
+                        <div
+                            key={toast.id}
+                            onClick={() => !toast.disableClickToClose && handleClose(toast.id)}
+                            className="group rounded-lg w-80 flex gap-4 cursor-pointer transition-all duration-300 hover:-translate-y-1 pointer-events-auto"
                         >
-                        </Alert>
-                    </div>
-                ))}
+                            <Alert
+                                variant={toast.variant ?? "success"}
+                                title={toast.title}
+                                message={toast.message}
+                                showLink={false}
+                                onClose={() => handleClose(toast.id)}
+                            />
+                        </div>
+                    );
+
+                    if (toast.linkHref) {
+                        return (
+                            <Link key={toast.id} href={toast.linkHref} className="block pointer-events-auto">
+                                {content}
+                            </Link>
+                        );
+                    }
+
+                    return content;
+                })}
             </div>
         </>
     )

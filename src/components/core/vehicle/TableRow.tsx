@@ -1,7 +1,6 @@
 import Input from "@/components/form/input/InputField";
 import TableActionButton from "@/components/ui/button/TableActionButton";
 import { TableRow, TableCell } from "@/components/ui/table";
-import { Toast } from "@/context/ToastContext";
 import { useVehicle } from "@/hooks/useVehicle";
 import { VehicleInterface } from "@/types";
 import { useState } from "react";
@@ -44,28 +43,10 @@ export default function Row({
 
     const handleCreateSubmit = async () => {
         const result = await createVehicle({ licensePlate: formData.licensePlate, vehicleType: formData.vehicleType, isInternal: formData.isInternal });
-        setIsCreating?.(false);
+        
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã thêm mới phương tiện "${formData.licensePlate}"!`,
-                variant: "success",
-            });
+            setIsCreating?.(false);
             mutate?.();
-        }
-        else if (result === 409) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Phương tiện "${formData.licensePlate}" đã tồn tại!`,
-                variant: "error",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi thêm mới phương tiện "${formData.licensePlate}"!`,
-                variant: "error",
-            });
         }
     }
 
@@ -73,37 +54,14 @@ export default function Row({
         const result = item && await updateVehicle({ vehicleId: item.vehicleId, data: { ...formData } });
         if (result === 200) {
             setIsEditing(false);
-            Toast.show({
-                title: "Thành công",
-                message: `Đã cập nhật phương tiện "${formData.licensePlate}"!`,
-                variant: "success",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi cập nhật phương tiện "${formData.licensePlate}"!`,
-                variant: "error",
-            });
+            mutate?.();
         }
     }
 
     const handleDeleteSubmit = async () => {
         const result = item && await deleteVehicle({ vehicleId: item.vehicleId });
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã xóa phương tiện "${formData.licensePlate}"!`,
-                variant: "success",
-            });
             mutate?.();
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi xóa phương tiện "${formData.licensePlate}"!`,
-                variant: "error",
-            });
         }
     }
 

@@ -1,9 +1,10 @@
 import { CustomerApi } from "@/services";
-import { CustomerInterface, PaginationResponse, QueryParams } from "@/types";
+import { CustomerInterface, PaginationResponse } from "@/types";
 import useSWR, { mutate } from "swr";
 import useSWRMutation from "swr/mutation";
+import { Toast } from "@/context/ToastContext";
 
-export const useCustomers = (params: QueryParams) => {
+export const useCustomers = (params: CustomerInterface.CustomerQueryParams) => {
     return useSWR(
         ["customers", params],
         async () => {
@@ -22,7 +23,12 @@ export const useCustomer = () => {
         "createCustomer",
         async (_key: string, { arg }: { arg: CustomerInterface.CreateCustomer }) => {
             const result = await CustomerApi.createCustomer(arg);
-            mutate(["customers", { page: 1, status }], undefined, { revalidate: true });
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới khách hàng!", variant: "success" });
+                mutate(["customers", { page: 1, status: "" }], undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới khách hàng!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -30,6 +36,11 @@ export const useCustomer = () => {
         "updateCustomer",
         async (_key: string, { arg }: { arg: { id: string; data: CustomerInterface.UpdateCustomer } }) => {
             const result = await CustomerApi.updateCustomer(arg.id, arg.data);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật khách hàng!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật khách hàng!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -37,6 +48,11 @@ export const useCustomer = () => {
         "deleteCustomer",
         async (_key: string, { arg }: { arg: { id: string } }) => {
             const result = await CustomerApi.deleteCustomer(arg.id);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã xóa khách hàng!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa khách hàng!", variant: "error" });
+            }
             return result.status;
         }
     )

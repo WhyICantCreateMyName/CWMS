@@ -5,26 +5,17 @@ import YardHeader from "./TableHeader";
 import YardRow from "./TableRow";
 import { useEffect, useState } from "react";
 import { useYards } from "@/hooks/useYard";
-import Pagination from "@/components/tables/Pagination";
-import constants from "@/constants";
 import ComponentCard from "@/components/common/ComponentCard";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { DropdownItem } from "@/components/ui/dropdown/DropdownItem";
 import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
 
 export default function YardTable() {
-    const [page, setPage] = useState(1);
     const [status, setStatus] = useState("");
-    const [totalPages, setTotalPages] = useState(1);
     const [isCreating, setIsCreating] = useState(false);
+    const { data: yards, isLoading, error, mutate } = useYards({ status });
 
-    const { data: yards, isLoading, error, mutate } = useYards({ page, status });
 
-    useEffect(() => {
-        if (yards && yards.total) {
-            setTotalPages(Math.ceil(yards.total / constants.limit));
-        }
-    }, [yards?.total]);
 
     const [optIndex, setOptIndex] = useState(0);
     const option = (
@@ -84,11 +75,6 @@ export default function YardTable() {
 
                             </div>
                         </div>
-                        <Pagination
-                            currentPage={page}
-                            totalPages={totalPages}
-                            onPageChange={setPage}
-                        />
                     </div>
                 </ComponentCard>
             </div>

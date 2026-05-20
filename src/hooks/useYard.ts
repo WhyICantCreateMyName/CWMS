@@ -3,13 +3,14 @@ import { YardInterface, PaginationResponse, QueryParams } from "@/types";
 import { useState } from "react";
 import useSWR, { mutate } from "swr";
 import useSWRMutation from "swr/mutation";
+import { Toast } from "@/context/ToastContext";
 
 export const useYards = (params: QueryParams) => {
     return useSWR(
         ["yards", params],
         async () => {
             const result = await YardApi.getYards(params);
-            return result.status === 200 ? result.data as PaginationResponse<YardInterface.Yard> : { data: [], limit: 0, page: 1, total: 0 };
+            return result.status === 200 ? result.data as { data: YardInterface.Yard[], total: number } : { data: [], total: 0 };
         },
         {
             dedupingInterval: 10000,
@@ -33,7 +34,12 @@ export const useYard = () => {
         "createYard",
         async (_key: string, { arg }: { arg: YardInterface.CreateYard }) => {
             const result = await YardApi.createYard(arg);
-            mutate(["yards", { page: 1, status }], undefined, { revalidate: true });
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới bãi!", variant: "success" });
+                mutate(["yards", { page: 1, status: "" }], undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới bãi!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -41,6 +47,11 @@ export const useYard = () => {
         "updateYard",
         async (_key: string, { arg }: { arg: { yardId: number; data: YardInterface.UpdateYard } }) => {
             const result = await YardApi.updateYard(arg.yardId, arg.data);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật bãi!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật bãi!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -48,6 +59,11 @@ export const useYard = () => {
         "deleteYard",
         async (_key: string, { arg }: { arg: { yardId: number } }) => {
             const result = await YardApi.deleteYard(arg.yardId);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã xóa bãi!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa bãi!", variant: "error" });
+            }
             return result.status;
         }
     )

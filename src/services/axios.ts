@@ -2,7 +2,7 @@ import Axios from 'axios';
 import constants from '@/constants';
 
 const axios = Axios.create({
-    baseURL: constants.url.api.core.local,
+    baseURL: constants.url.api.core.production,
     timeout: 10000,
     validateStatus: (status) => status >= 200 && status <= 409,
     withCredentials: true,

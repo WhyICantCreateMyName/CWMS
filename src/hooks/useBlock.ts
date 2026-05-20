@@ -28,12 +28,26 @@ export const useBlockDetail = (blockId: number) => {
     )
 }
 
+export const useBlockOccupancy = (blockId: number) => {
+    return useSWR(
+        blockId ? ["blockOccupancy", blockId] : null,
+        async () => {
+            const result = await BlockApi.getBlockOccupancy(blockId);
+            return result.status === 200 ? result.data as number[][][] : null;
+        },
+        {
+            revalidateOnFocus: false,
+            dedupingInterval: 5000
+        }
+    )
+}
+
 export const useBlock = () => {
     const { trigger: createBlock, isMutating: isCreatingBlock, error: createError } = useSWRMutation(
         "createBlock",
         async (_key: string, { arg }: { arg: BlockInterface.CreateBlock }) => {
             const result = await BlockApi.createBlock(arg);
-            mutate(["blocks", { page: 1, status }], undefined, { revalidate: true });
+            mutate(["blocks", arg.yardId], undefined, { revalidate: true });
             return result.status;
         }
     )

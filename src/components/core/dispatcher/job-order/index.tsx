@@ -1,33 +1,37 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { JobOrderApi, VehicleApi, UserApi } from "@/services";
 import { JobOrderInterface, VehicleInterface, UserInterface } from "@/types";
 import { useJobOrders, useJobOrder } from "@/hooks/useJobOrders";
-import CreateJobModal from "./CreateJobModal";
+import { useContracts } from "@/hooks/useContract";
+import { useUsers } from "@/hooks/useUser";
+import { useVehicles } from "@/hooks/useVehicle";
+import { useYards } from "@/hooks/useYard";
+import { useCargoTypes } from "@/hooks/useCargoType";
+import CreateJobModal from "./CreateJobOrderModal/CreateJobModal";
 import Pagination from "@/components/tables/Pagination";
 import constants from "@/constants";
 
 const JOB_STATUS_OPTIONS = [
   { value: "", label: "Tất cả trạng thái" },
-  { value: "Pending", label: "⏳ Chờ xử lý" },
-  { value: "InProgress", label: "🚛 Đang thực hiện" },
-  { value: "Completed", label: "✅ Hoàn thành" },
-  { value: "Cancelled", label: "❌ Đã huỷ" },
+  { value: "PENDING", label: "Chờ xử lý" },
+  { value: "IN_PROGRESS", label: "Đang thực hiện" },
+  { value: "COMPLETED", label: "Hoàn thành" },
+  { value: "CANCELLED", label: "Đã huỷ" },
 ];
 
 const JOB_TYPE_OPTIONS = [
-  { value: "GateIn", label: "🟢 Nhập bãi" },
-  { value: "GateOut", label: "🔴 Xuất bãi" },
-  { value: "Reposition", label: "🔄 Di chuyển" },
+  { value: "GATEIN", label: "Nhập bãi" },
+  { value: "GATEOUT", label: "Xuất bãi" },
+  { value: "REPOSITION", label: "Di chuyển" },
 ];
 
 const STATUS_COLOR: Record<string, { text: string; bg: string }> = {
-  Pending: { text: "#F59E0B", bg: "#FEF9C3" },
-  InProgress: { text: "#465FFF", bg: "#EEF2FF" },
-  Completed: { text: "#10B981", bg: "#D1FAE5" },
-  Cancelled: { text: "#EF4444", bg: "#FEE2E2" },
+  PENDING: { text: "#F59E0B", bg: "#FEF9C3" },
+  IN_PROGRESS: { text: "#465FFF", bg: "#EEF2FF" },
+  COMPLETED: { text: "#10B981", bg: "#D1FAE5" },
+  CANCELLED: { text: "#EF4444", bg: "#FEE2E2" },
 };
 
 
@@ -35,11 +39,11 @@ export default function JobOrderManager() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [drivers, setDrivers] = useState<UserInterface.User[]>([]);
-  const [vehicles, setVehicles] = useState<VehicleInterface.Vehicle[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [editingJob, setEditingJob] = useState<JobOrderInterface.JobOrder | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [prefillIsoCode, setPrefillIsoCode] = useState<string | undefined>(undefined);
+  const [prefillJobType, setPrefillJobType] = useState<string | undefined>(undefined);
 
   const statusFilter = searchParams.get("status") ?? "";
   const [isoFilter, setIsoFilter] = useState(searchParams.get("iso") ?? "");
@@ -47,23 +51,43 @@ export default function JobOrderManager() {
 
   // Pagination states
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [limit, setLimit] = useState(constants.limit);
 
   const { data: responseData, isLoading: loading, mutate: mutateJobs } = useJobOrders({
     status: localStatus || undefined,
     isoCode: isoFilter || undefined,
-    page: page, // Pass current page to the hook
+    page: page,
+    limit: limit
   });
   const jobs = responseData?.data ?? [];
 
-  // Re-calculate total pages when total items change
+  const { data: contractData } = useContracts({ page: 1 });
+  const contracts = contractData?.data ?? [];
+
+  const { data: driversData } = useUsers({ status: "Active" });
+  const drivers = (driversData?.data ?? []).filter(u => u.role?.roleName === "Driver");
+
+  const { data: vehiclesData } = useVehicles({ status: "Active" });
+  const vehicles = vehiclesData?.data ?? [];
+
+  const { data: yardsData } = useYards({ status: "Active" });
+  const yards = yardsData?.data ?? [];
+
+  const { data: cargoTypesData } = useCargoTypes({ page: 1 });
+  const cargoTypes = cargoTypesData?.data ?? [];
+
+
+
+  // Auto-open create modal when navigated from yard map with ?create=GATEOUT&iso=XXXX
   useEffect(() => {
-    if (responseData?.total) {
-      setTotalPages(Math.ceil(responseData.total / constants.limit));
-    } else {
-      setTotalPages(1);
+    const createParam = searchParams.get("create");
+    const isoParam = searchParams.get("iso");
+    if (createParam && isoParam) {
+      setPrefillIsoCode(isoParam);
+      setPrefillJobType(createParam);
+      setShowCreate(true);
     }
-  }, [responseData?.total]);
+  }, [searchParams]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -72,19 +96,7 @@ export default function JobOrderManager() {
 
   const { createJobOrder, updateJobOrder, deleteJobOrder } = useJobOrder();
 
-  const fetchSupporting = useCallback(async () => {
-    try {
-      const [drRes, vhRes] = await Promise.all([
-        UserApi.getUsers({ status: "Active" }),
-        VehicleApi.getVehicles({ status: "Active" }),
-      ]);
 
-      setDrivers((drRes.data?.data ?? []).filter((u: UserInterface.User) => u.role?.roleName === "Driver"));
-      setVehicles(vhRes.data?.data ?? []);
-    } catch { /* ignore */ }
-  }, []);
-
-  useEffect(() => { fetchSupporting(); }, [fetchSupporting]);
 
   const handleEdit = (job: JobOrderInterface.JobOrder) => {
     setEditingJob(job);
@@ -224,7 +236,7 @@ export default function JobOrderManager() {
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center justify-end gap-2">
-                            {job.status === "Pending" ? (
+                            {job.status !== "COMPLETED" ? (
                               <>
                                 <button
                                   onClick={() => handleEdit(job)}
@@ -259,11 +271,16 @@ export default function JobOrderManager() {
 
             {/* Pagination UI */}
             <div className="border-t border-gray-100 dark:border-gray-800 bg-gray-50/30 dark:bg-white/[0.01]">
-              <Pagination
-                currentPage={page}
-                totalPages={totalPages}
-                onPageChange={setPage}
-              />
+              {responseData && responseData.total > 0 && (
+                <Pagination
+                  id="job-order"
+                  currentPage={page}
+                  totalItems={responseData.total}
+                  limit={limit}
+                  onPageChange={setPage}
+                  onLimitChange={setLimit}
+                />
+              )}
             </div>
           </>
         )}
@@ -274,13 +291,14 @@ export default function JobOrderManager() {
         <CreateJobModal
           drivers={drivers}
           vehicles={vehicles}
+          yards={yards}
+          cargoTypes={cargoTypes}
+          contracts={contracts}
           initialData={editingJob}
-          onClose={() => { setShowCreate(false); setEditingJob(null); }}
-          onSuccess={() => { setShowCreate(false); setEditingJob(null); mutateJobs(); }}
-          onSubmit={editingJob
-            ? (data) => updateJobOrder({ jobId: editingJob.jobId, data })
-            : createJobOrder
-          }
+          prefillIsoCode={prefillIsoCode}
+          prefillJobType={prefillJobType}
+          onClose={() => { setShowCreate(false); setEditingJob(null); setPrefillIsoCode(undefined); setPrefillJobType(undefined); }}
+          onSuccess={() => { setShowCreate(false); setEditingJob(null); setPrefillIsoCode(undefined); setPrefillJobType(undefined); mutateJobs(); }}
         />
       )}
     </div>

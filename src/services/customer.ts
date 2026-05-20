@@ -1,19 +1,13 @@
 import constants from '@/constants';
-import { QueryParams, CustomerInterface } from '@/types';
+import { CustomerInterface } from '@/types';
 import axios from './axios';
 
-interface CustomerQueryParams extends QueryParams {
-    status?: string;
-}
-
-export const getCustomers = async (queryParams: CustomerQueryParams) => {
+export const getCustomers = async (queryParams: CustomerInterface.CustomerQueryParams) => {
     let query = '/customer?';
     if (queryParams.page) query += `page=${queryParams.page}&`;
     if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
     if (queryParams.status) query += `status=${queryParams.status}&`;
-    query += `limit=${constants.limit}`;
-
-    console.log(query);
+    query += `limit=${queryParams.limit || constants.limit}`;
 
     return await axios({
         method: 'GET',

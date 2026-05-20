@@ -1,3 +1,5 @@
+import { QueryParams } from ".";
+
 export interface Customer {
   totalCount: number;
   customerId: string;
@@ -20,5 +22,9 @@ export interface UpdateCustomer {
   phone?: string;
   companyName?: string;
   taxCode?: string;
+  status?: string;
+}
+
+export interface CustomerQueryParams extends QueryParams {
   status?: string;
 }

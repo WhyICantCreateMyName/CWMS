@@ -12,9 +12,11 @@ export * as InventoryLedgerInterface from './inventoryLedger';
 export * as JobOrderInterface from './jobOrder';
 export * as InvoiceLineInterface from './invoiceLine';
 export * as InvoiceInterface from './invoice';
+export * as IotDeviceInterface from './iot-device';
 
 export interface QueryParams {
     page?: number;
+    limit?: number;
     keyword?: string;
     status?: string;
 }

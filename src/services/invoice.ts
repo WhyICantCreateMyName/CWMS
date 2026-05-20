@@ -1,13 +1,8 @@
 import constants from '@/constants';
-import { QueryParams, InvoiceInterface } from '@/types';
+import { InvoiceInterface } from '@/types';
 import axios from './axios';
 
-interface InvoiceQueryParams extends QueryParams {
-    customerId?: string;
-    contractId?: string;
-}
-
-export const getInvoices = async (queryParams: InvoiceQueryParams) => {
+export const getInvoices = async (queryParams: InvoiceInterface.InvoiceQueryParams) => {
     let query = '/invoice?';
     if (queryParams.page) query += `page=${queryParams.page}&`;
     if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
@@ -49,5 +44,12 @@ export const deleteInvoice = async (invoiceId: string) => {
     return await axios({
         method: 'DELETE',
         url: `/invoice/${invoiceId}`,
+    });
+};
+
+export const getBillingPreview = async (ledgerId: string) => {
+    return await axios({
+        method: 'GET',
+        url: `/invoice/preview/${ledgerId}`,
     });
 };

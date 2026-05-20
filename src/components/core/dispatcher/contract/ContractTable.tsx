@@ -16,17 +16,15 @@ import ContractTableRow from "./ContractTableRow";
 export default function ContractTable() {
   const router = useRouter();
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [limit, setLimit] = useState(constants.limit);
+
 
   const { data: contractData, isLoading, mutate } = useContracts({
-    page
+    page,
+    limit
   });
 
-  useEffect(() => {
-    if (contractData && contractData.total) {
-      setTotalPages(Math.ceil(contractData.total / constants.limit));
-    }
-  }, [contractData?.total]);
+
 
   const handleCreateClick = () => {
     router.push(constants.routes.dispatcher.contractCreate);
@@ -76,11 +74,14 @@ export default function ContractTable() {
               </Table>
             </div>
 
-            {!isLoading && contractData && contractData.total > constants.limit && (
+            {!isLoading && contractData && contractData.total > 0 && (
               <Pagination
+                id="contract"
                 currentPage={page}
-                totalPages={totalPages}
+                totalItems={contractData.total}
+                limit={limit}
                 onPageChange={setPage}
+                onLimitChange={setLimit}
               />
             )}
           </div>

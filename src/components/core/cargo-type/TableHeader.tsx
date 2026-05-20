@@ -28,6 +28,18 @@ export default function Header() {
                 >
                     Trạng thái
                 </TableCell>
+                <TableCell
+                    isHeader
+                    className="px-5 py-3 font-medium text-gray-500 text-center text-theme-xs dark:text-gray-400"
+                >
+                    Nhiệt độ (Min/Max)
+                </TableCell>
+                <TableCell
+                    isHeader
+                    className="px-5 py-3 font-medium text-gray-500 text-center text-theme-xs dark:text-gray-400"
+                >
+                    Độ ẩm (Min/Max)
+                </TableCell>
             </TableRow>
         </TableHeader>
     );

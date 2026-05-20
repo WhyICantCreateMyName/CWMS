@@ -7,7 +7,7 @@ export const getYards = async (queryParams: QueryParams) => {
     if (queryParams.page) query += `page=${queryParams.page}&`;
     if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
     if (queryParams.status) query += `status=${queryParams.status}&`;
-    query += `limit=${constants.limit}`;
+    query += `limit=${queryParams.limit || constants.limit}`;
 
     return await axios({
         method: 'GET',
@@ -28,6 +28,8 @@ export const createYard = async (data: YardInterface.CreateYard) => {
     formData.append('yardName', data.yardName);
     data.address && formData.append('address', data.address);
     data._2dMap && formData.append('_2dMap', data._2dMap);
+    data.latitude !== undefined && formData.append('latitude', data.latitude.toString());
+    data.longitude !== undefined && formData.append('longitude', data.longitude.toString());
 
     return await axios({
         method: 'POST',
@@ -43,6 +45,8 @@ export const updateYard = async (yardId: number, data: YardInterface.UpdateYard)
     data.address && formData.append('address', data.address);
     data._2dMap && formData.append('_2dMap', data._2dMap);
     data.status && formData.append('status', data.status);
+    data.latitude !== undefined && formData.append('latitude', data.latitude.toString());
+    data.longitude !== undefined && formData.append('longitude', data.longitude.toString());
 
 
     return await axios({

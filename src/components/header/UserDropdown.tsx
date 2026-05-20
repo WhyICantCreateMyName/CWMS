@@ -1,15 +1,13 @@
 "use client";
-import Image from "next/image";
-import Link from "next/link";
 import React, { useState } from "react";
 import { Dropdown } from "../ui/dropdown/Dropdown";
 import { DropdownItem } from "../ui/dropdown/DropdownItem";
-import useAuth from "@/hooks/useAuth";
+import { useAuthContext } from "@/context/AuthContext";
 import constants from "@/constants";
 
 export default function UserDropdown() {
   const [isOpen, setIsOpen] = useState(false);
-  const { user, Logout } = useAuth();
+  const { user, Logout } = useAuthContext();
 
   function toggleDropdown(e: React.MouseEvent<HTMLButtonElement, MouseEvent>) {
     e.stopPropagation();
@@ -31,14 +29,6 @@ export default function UserDropdown() {
         onClick={toggleDropdown}
         className="flex items-center text-gray-700 dark:text-gray-400 dropdown-toggle"
       >
-        <span className="mr-3 overflow-hidden rounded-full h-11 w-11">
-          <Image
-            width={44}
-            height={44}
-            src="/images/user/owner.jpg"
-            alt="User"
-          />
-        </span>
 
         <span className="block mr-1 font-medium text-theme-sm">{user?.fullName || user?.username || "Guest"}</span>
 
@@ -76,6 +66,33 @@ export default function UserDropdown() {
         </div>
 
         <ul className="flex flex-col gap-1 pt-4 pb-3 border-b border-gray-200 dark:border-gray-800">
+          {user?.role?.roleName === "Customer" && (
+            <li>
+              <DropdownItem
+                onItemClick={closeDropdown}
+                tag="a"
+                href="/portal/invoices"
+                className="flex items-center gap-3 px-3 py-2 font-medium text-blue-600 dark:text-blue-400 rounded-lg group text-theme-sm hover:bg-blue-50 dark:hover:bg-blue-900/20"
+              >
+                <svg
+                  className="fill-blue-600 dark:fill-blue-400"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    fillRule="evenodd"
+                    clipRule="evenodd"
+                    d="M6.5 3.5C5.67157 3.5 5 4.17157 5 5V19C5 19.8284 5.67157 20.5 6.5 20.5H17.5C18.3284 20.5 19 19.8284 19 19V5C19 4.17157 18.3284 3.5 17.5 3.5H6.5ZM3.5 5C3.5 3.34315 4.84315 2 6.5 2H17.5C19.1569 2 20.5 3.34315 20.5 5V19C20.5 20.6569 19.1569 22 17.5 22H6.5C4.84315 22 3.5 20.6569 3.5 19V5ZM7.5 7.5C7.5 7.22386 7.72386 7 8 7H16C16.2761 7 16.5 7.22386 16.5 7.5C16.5 7.77614 16.2761 8 16 8H8C7.72386 8 7.5 7.77614 7.5 7.5ZM7.5 11.5C7.5 11.2239 7.72386 11 8 11H16C16.2761 11 16.5 11.2239 16.5 11.5C16.5 11.7761 16.2761 12 16 12H8C7.72386 12 7.5 11.7761 7.5 11.5ZM7.5 15.5C7.5 15.2239 7.72386 15 8 15H13C13.2761 15 13.5 15.2239 13.5 15.5C13.5 15.7761 13.2761 16 13 16H8C7.72386 16 7.5 15.7761 7.5 15.5Z"
+                    fill="currentColor"
+                  />
+                </svg>
+                Hóa đơn chưa thanh toán
+              </DropdownItem>
+            </li>
+          )}
           <li>
             <DropdownItem
               onItemClick={closeDropdown}

@@ -15,17 +15,13 @@ import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
 
 export default function CustomerTable() {
     const [page, setPage] = useState(1);
+    const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
-    const [totalPages, setTotalPages] = useState(1);
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: customers, isLoading, error, mutate } = useCustomers({ page, status });
+    const { data: customers, isLoading, error, mutate } = useCustomers({ page, status, limit });
 
-    useEffect(() => {
-        if (customers && customers.total) {
-            setTotalPages(Math.ceil(customers.total / constants.limit));
-        }
-    }, [customers?.total]);
+
 
     const [optIndex, setOptIndex] = useState(0);
     const option = (
@@ -85,11 +81,16 @@ export default function CustomerTable() {
 
                             </div>
                         </div>
-                        <Pagination
-                            currentPage={page}
-                            totalPages={totalPages}
-                            onPageChange={setPage}
-                        />
+                        {customers && customers.total > 0 && (
+                            <Pagination
+                                id="customer"
+                                currentPage={page}
+                                totalItems={customers.total}
+                                limit={limit}
+                                onPageChange={setPage}
+                                onLimitChange={setLimit}
+                            />
+                        )}
                     </div>
                 </ComponentCard>
             </div>

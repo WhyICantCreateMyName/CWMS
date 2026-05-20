@@ -34,6 +34,7 @@ export default function ContractCreateForm() {
     tier2Fee: 0,
     tier3Fee: 0,
     reeferPowerFee: 0,
+    internalTransportFee: 0,
   });
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -71,29 +72,9 @@ export default function ContractCreateForm() {
       return;
     }
 
-    try {
-      const result = await createContract(formData);
-      if (result === 200 || result === 201) {
-        Toast.show({
-          title: "Thành công",
-          message: "Hợp đồng được tạo thành công!",
-          variant: "success",
-        });
-        router.push("/dispatcher/job-order");
-      } else {
-        Toast.show({
-          title: "Lỗi",
-          message: "Có lỗi xảy ra khi tạo hợp đồng. Vui lòng thử lại sau.",
-          variant: "error",
-        });
-      }
-    } catch (error) {
-      console.error(error);
-      Toast.show({
-        title: "Lỗi hệ thống",
-        message: "Không thể kết nối đến máy chủ.",
-        variant: "error",
-      });
+    const result = await createContract(formData);
+    if (result === 200 || result === 201) {
+      router.push("/dispatcher/job-order");
     }
   };
 

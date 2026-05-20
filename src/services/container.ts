@@ -1,18 +1,14 @@
 import constants from '@/constants';
-import { QueryParams, ContainerInterface } from '@/types';
+import { ContainerInterface } from '@/types';
 import axios from './axios';
 
-interface ContainerQueryParams extends QueryParams {
-    state?: string;
-}
-
-export const getContainers = async (queryParams: ContainerQueryParams) => {
+export const getContainers = async (queryParams: ContainerInterface.ContainerQueryParams) => {
     let query = '/container?';
     if (queryParams.page) query += `page=${queryParams.page}&`;
     if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
     if (queryParams.state) query += `state=${queryParams.state}&`;
     if (queryParams.status) query += `status=${queryParams.status}&`;
-    query += `limit=${constants.limit}`;
+    query += `limit=${queryParams.limit || constants.limit}`;
 
     return await axios({
         method: 'GET',

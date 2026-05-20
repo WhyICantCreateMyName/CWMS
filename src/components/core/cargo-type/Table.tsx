@@ -15,18 +15,11 @@ import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
 
 export default function CargoTypeTable() {
     const [page, setPage] = useState(1);
+    const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
-    const [totalPages, setTotalPages] = useState(1);
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: cargoTypes, isLoading, error, mutate } = useCargoTypes({ page, status });
-    console.log(cargoTypes);
-
-    useEffect(() => {
-        if (cargoTypes && cargoTypes.total) {
-            setTotalPages(Math.ceil(cargoTypes.total / constants.limit));
-        }
-    }, [cargoTypes?.total]);
+    const { data: cargoTypes, isLoading, error, mutate } = useCargoTypes({ page, status, limit });
 
     const [optIndex, setOptIndex] = useState(0);
     const option = (
@@ -67,7 +60,7 @@ export default function CargoTypeTable() {
                                     <TableBody className="divide-y divide-gray-100 dark:divide-white/[0.05]">
                                         {isCreating && (
                                             <CargoTypeRow
-                                                setIsCreating={setIsCreating}                                        
+                                                setIsCreating={setIsCreating}
                                             />
                                         )}
                                         {cargoTypes && cargoTypes.data && cargoTypes.data.length > 0 ? (
@@ -86,11 +79,16 @@ export default function CargoTypeTable() {
 
                             </div>
                         </div>
-                        <Pagination
-                            currentPage={page}
-                            totalPages={totalPages}
-                            onPageChange={setPage}
-                        />
+                        {cargoTypes && cargoTypes.total > 0 && (
+                            <Pagination
+                                id="cargo-type"
+                                currentPage={page}
+                                totalItems={cargoTypes.total}
+                                limit={limit}
+                                onPageChange={setPage}
+                                onLimitChange={setLimit}
+                            />
+                        )}
                     </div>
                 </ComponentCard>
             </div>

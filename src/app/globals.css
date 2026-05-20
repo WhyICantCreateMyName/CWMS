@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-@variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *));
 
 @theme {
   --font-*: initial;

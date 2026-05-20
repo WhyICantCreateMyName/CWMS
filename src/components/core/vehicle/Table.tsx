@@ -14,17 +14,13 @@ import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
 
 export default function VehicleTable() {
     const [page, setPage] = useState(1);
+    const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
-    const [totalPages, setTotalPages] = useState(1);
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: vehicles, isLoading, error, mutate } = useVehicles({ page, status });
+    const { data: vehicles, isLoading, error, mutate } = useVehicles({ page, status, limit });
 
-    useEffect(() => {
-        if (vehicles && vehicles.total) {
-            setTotalPages(Math.ceil(vehicles.total / constants.limit));
-        }
-    }, [vehicles?.total]);
+
 
     const [optIndex, setOptIndex] = useState(0);
     const option = (
@@ -84,11 +80,16 @@ export default function VehicleTable() {
 
                             </div>
                         </div>
-                        <Pagination
-                            currentPage={page}
-                            totalPages={totalPages}
-                            onPageChange={setPage}
-                        />
+                        {vehicles && vehicles.total > 0 && (
+                            <Pagination
+                                id="vehicle"
+                                currentPage={page}
+                                totalItems={vehicles.total}
+                                limit={limit}
+                                onPageChange={setPage}
+                                onLimitChange={setLimit}
+                            />
+                        )}
                     </div>
                 </ComponentCard>
             </div>

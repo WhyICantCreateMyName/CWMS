@@ -3,16 +3,12 @@
 import Input from "@/components/form/input/InputField";
 import Label from "@/components/form/Label";
 import Button from "@/components/ui/button/Button";
-import { Toast } from "@/context/ToastContext";
 import useAuth from "@/hooks/useAuth";
-import { ChevronLeftIcon, EyeCloseIcon, EyeIcon } from "@/icons";
+import { EyeCloseIcon, EyeIcon } from "@/icons";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 
 export default function SignInForm() {
-    const router = useRouter();
-
     const [showPassword, setShowPassword] = useState(false);
     const [formData, setFormData] = useState<{
         username: string;
@@ -21,8 +17,7 @@ export default function SignInForm() {
         username: "",
         password: "",
     });
-    const { Login, isLoggingIn, mutate } = useAuth();
-    const [isRedirecting, setIsRedirecting] = useState(false);
+    const { Login, isLoggingIn } = useAuth();
 
     const handleFormDataChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -32,28 +27,7 @@ export default function SignInForm() {
 
     const handleLoginSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        const result = await Login({ username: formData.username, password: formData.password });
-        if (result?.status === 200) {
-            const roleName: string = result.data?.user?.role?.roleName ?? "";
-
-            if (roleName === "Admin" || roleName === "Dispatcher") {
-                setIsRedirecting(true);
-                await mutate();
-                router.push(roleName === "Admin" ? "/" : "/dispatcher");
-            } else {
-                Toast.show({
-                    title: "Không có quyền truy cập",
-                    message: "Tài khoản không có quyền đăng nhập vào hệ thống!",
-                    variant: "error",
-                });
-            }
-        } else {
-            Toast.show({
-                title: "Đăng nhập thất bại",
-                message: "Tên đăng nhập hoặc mật khẩu không chính xác!",
-                variant: "error",
-            });
-        }
+        await Login({ username: formData.username, password: formData.password });
     }
 
     return (
@@ -107,8 +81,8 @@ export default function SignInForm() {
                             </Link>
                         </div>
                         <div>
-                            <Button type="submit" className="w-full" size="sm" disabled={isLoggingIn || isRedirecting}>
-                                {isRedirecting ? "Đang chuyển hướng..." : isLoggingIn ? "Đang đăng nhập..." : "Đăng nhập"}
+                            <Button type="submit" className="w-full" size="sm" disabled={isLoggingIn}>
+                                {isLoggingIn ? "Đang đăng nhập..." : "Đăng nhập"}
                             </Button>
                         </div>
                     </form>

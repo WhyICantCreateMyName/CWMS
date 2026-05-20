@@ -1,16 +1,28 @@
 export interface CargoType {
-  totalCount: number;
   typeId: number;
-  typeName: string;
+  type: string;
   status: string;
+  minTemperature?: number;
+  maxTemperature?: number;
+  minHumidity?: number;
+  maxHumidity?: number;
 }
 
 export interface CreateCargoType {
-  typeName: string;
+  type: string;
+  minTemperature?: number;
+  maxTemperature?: number;
+  minHumidity?: number;
+  maxHumidity?: number;
 }
 
 export interface UpdateCargoType {
   typeId: number;
-  typeName?: string;
+  type?: string;
   status?: string;
+  minTemperature?: number;
+  maxTemperature?: number;
+  minHumidity?: number;
+  maxHumidity?: number;
 }
+

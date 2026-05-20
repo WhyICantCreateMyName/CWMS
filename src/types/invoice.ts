@@ -1,3 +1,4 @@
+import { QueryParams } from '.';
 import { InvoiceLine } from './invoiceLine';
 
 export interface Invoice {
@@ -38,4 +39,28 @@ export interface CreateInvoice {
 export interface UpdateInvoiceStatus {
   status: string;
   pdfUrl?: string;
+}
+
+export interface InvoiceQueryParams extends QueryParams {
+  customerId?: string;
+  contractId?: string;
+}
+
+export interface BillingPreviewLine {
+  type: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+}
+
+export interface BillingPreview {
+  ledgerId: string;
+  isoCode: string;
+  contractId: string;
+  customerName?: string;
+  periodStart: string;
+  periodEnd: string;
+  lines: BillingPreviewLine[];
+  subtotal: number;
 }

@@ -7,7 +7,7 @@ export const getVehicles = async (queryParams: QueryParams) => {
     if (queryParams.page) query += `page=${queryParams.page}&`;
     if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
     if (queryParams.status) query += `status=${queryParams.status}&`;
-    query += `limit=${constants.limit}`;
+    query += `limit=${queryParams.limit || constants.limit}`;
 
     return await axios({
         method: 'GET',

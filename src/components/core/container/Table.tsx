@@ -15,17 +15,13 @@ import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
 
 export default function ContainerTable() {
     const [page, setPage] = useState(1);
+    const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
-    const [totalPages, setTotalPages] = useState(1);
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: containers, isLoading, error, mutate } = useContainers({ page, status });
+    const { data: containers, isLoading, error, mutate } = useContainers({ page, status, limit });
 
-    useEffect(() => {
-        if (containers && containers.total) {
-            setTotalPages(Math.ceil(containers.total / constants.limit));
-        }
-    }, [containers?.total]);
+
 
     const [optIndex, setOptIndex] = useState(0);
     const option = (
@@ -84,11 +80,16 @@ export default function ContainerTable() {
 
                             </div>
                         </div>
-                        <Pagination
-                            currentPage={page}
-                            totalPages={totalPages}
-                            onPageChange={setPage}
-                        />
+                        {containers && containers.total > 0 && (
+                            <Pagination
+                                id="container"
+                                currentPage={page}
+                                totalItems={containers.total}
+                                limit={limit}
+                                onPageChange={setPage}
+                                onLimitChange={setLimit}
+                            />
+                        )}
                     </div>
                 </ComponentCard>
             </div>

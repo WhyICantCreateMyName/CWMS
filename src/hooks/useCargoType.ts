@@ -3,13 +3,13 @@ import { CargoTypeInterface, PaginationResponse, QueryParams } from "@/types";
 import { useState } from "react";
 import useSWR, { mutate } from "swr";
 import useSWRMutation from "swr/mutation";
+import { Toast } from "@/context/ToastContext";
 
 export const useCargoTypes = (params: QueryParams) => {
     return useSWR(
         ["cargoTypes", params],
         async () => {
             const result = await CargoTypeApi.getCargoTypes(params);
-            console.log(result);
             return result.status === 200 ? result.data as PaginationResponse<CargoTypeInterface.CargoType> : { data: [], limit: 0, page: 1, total: 0 };
         },
         {
@@ -24,7 +24,12 @@ export const useCargoType = () => {
         "createCargoType",
         async (_key: string, { arg }: { arg: CargoTypeInterface.CreateCargoType }) => {
             const result = await CargoTypeApi.createCargoType(arg);
-            mutate(["cargoTypes", { page: 1, status }], undefined, { revalidate: true });
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới loại hàng hóa!", variant: "success" });
+                mutate(["cargoTypes", { page: 1, status: "" }], undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới loại hàng hóa!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -32,6 +37,11 @@ export const useCargoType = () => {
         "updateCargoType",
         async (_key: string, { arg }: { arg: CargoTypeInterface.UpdateCargoType }) => {
             const result = await CargoTypeApi.updateCargoType(arg);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật loại hàng hóa!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật loại hàng hóa!", variant: "error" });
+            }
             return result.status;
         }
     )
@@ -39,6 +49,11 @@ export const useCargoType = () => {
         "deleteCargoType",
         async (_key: string, { arg }: { arg: { typeId: number } }) => {
             const result = await CargoTypeApi.deleteCargoType(arg.typeId);
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã xóa loại hàng hóa!", variant: "success" });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa loại hàng hóa!", variant: "error" });
+            }
             return result.status;
         }
     )

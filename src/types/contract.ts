@@ -1,3 +1,4 @@
+import { QueryParams } from '.';
 import { Customer } from './customer';
 
 export interface Contract {
@@ -53,4 +54,8 @@ export interface UpdateContract {
   tier3Fee?: number;
   reeferPowerFee?: number;
   status?: string;
+}
+
+export interface ContractQueryParams extends QueryParams {
+  customerId?: string;
 }

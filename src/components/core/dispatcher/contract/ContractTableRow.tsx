@@ -4,7 +4,6 @@ import Badge from "@/components/ui/badge/Badge";
 import TableActionButton from "@/components/ui/button/TableActionButton";
 import { ContractInterface } from "@/types";
 import { useContract } from "@/hooks/useContract";
-import { Toast } from "@/context/ToastContext";
 
 interface ContractTableRowProps {
   item: ContractInterface.Contract;
@@ -24,28 +23,9 @@ const ContractTableRow: React.FC<ContractTableRowProps> = ({
       return;
     }
 
-    try {
-      const status = await deleteContract({ contractId: item.contractId });
-      if (status === 200 || status === 204) {
-        Toast.show({
-          title: "Thành công",
-          message: `Đã xóa hợp đồng "${item.contractNumber}"`,
-          variant: "success",
-        });
-        mutate();
-      } else {
-        Toast.show({
-          title: "Lỗi",
-          message: "Không thể xóa hợp đồng này.",
-          variant: "error",
-        });
-      }
-    } catch (error) {
-      Toast.show({
-        title: "Lỗi",
-        message: "Lỗi hệ thống khi xóa hợp đồng.",
-        variant: "error",
-      });
+    const status = await deleteContract({ contractId: item.contractId });
+    if (status === 200 || status === 204) {
+      mutate();
     }
   };
 

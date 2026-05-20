@@ -1,13 +1,10 @@
 import { ContractApi } from "@/services";
-import { ContractInterface, PaginationResponse, QueryParams } from "@/types";
-import useSWR, { mutate } from "swr";
+import { ContractInterface, PaginationResponse } from "@/types";
 import useSWRMutation from "swr/mutation";
+import { Toast } from "@/context/ToastContext";
+import useSWR, { mutate } from "swr";
 
-interface ContractQueryParams extends QueryParams {
-    customerId?: string;
-}
-
-export const useContracts = (params: ContractQueryParams) => {
+export const useContracts = (params: ContractInterface.ContractQueryParams) => {
     return useSWR(
         ["contracts", params],
         async () => {
@@ -40,7 +37,12 @@ export const useContract = () => {
         "createContract",
         async (_key: string, { arg }: { arg: ContractInterface.CreateContract }) => {
             const result = await ContractApi.createContract(arg);
-            mutate((key: any) => Array.isArray(key) && key[0] === "contracts", undefined, { revalidate: true });
+            if (result.status === 200 || result.status === 201) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới hợp đồng!", variant: "success" });
+                mutate((key: any) => Array.isArray(key) && key[0] === "contracts", undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới hợp đồng!", variant: "error" });
+            }
             return result.status;
         }
     );
@@ -49,7 +51,12 @@ export const useContract = () => {
         "updateContract",
         async (_key: string, { arg }: { arg: { contractId: string; data: ContractInterface.UpdateContract } }) => {
             const result = await ContractApi.updateContract(arg.contractId, arg.data);
-            mutate((key: any) => Array.isArray(key) && key[0] === "contracts", undefined, { revalidate: true });
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật hợp đồng!", variant: "success" });
+                mutate((key: any) => Array.isArray(key) && key[0] === "contracts", undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật hợp đồng!", variant: "error" });
+            }
             return result.status;
         }
     );
@@ -58,7 +65,12 @@ export const useContract = () => {
         "deleteContract",
         async (_key: string, { arg }: { arg: { contractId: string } }) => {
             const result = await ContractApi.deleteContract(arg.contractId);
-            mutate((key: any) => Array.isArray(key) && key[0] === "contracts", undefined, { revalidate: true });
+            if (result.status === 200) {
+                Toast.show({ title: "Thành công", message: result.data?.message || "Đã hủy hợp đồng!", variant: "success" });
+                mutate((key: any) => Array.isArray(key) && key[0] === "contracts", undefined, { revalidate: true });
+            } else {
+                Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa hợp đồng!", variant: "error" });
+            }
             return result.status;
         }
     );

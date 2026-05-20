@@ -58,6 +58,19 @@ const LoloFeeSection: React.FC<LoloFeeSectionProps> = ({
             className="h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800"
           />
         </div>
+        <div>
+          <Label htmlFor="internalTransportFee">Phí vận chuyển nội bộ (VNĐ/chuyến)</Label>
+          <p className="text-xs text-gray-400 mb-1">Áp dụng khi lệnh vận chuyển dùng xe đầu kéo nội bộ của bãi</p>
+          <input
+            id="internalTransportFee"
+            name="internalTransportFee"
+            type="number"
+            min={0}
+            value={formData.internalTransportFee.toString()}
+            onChange={handleInputChange}
+            className="h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs outline-none focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800"
+          />
+        </div>
       </div>
     </ComponentCard>
   );

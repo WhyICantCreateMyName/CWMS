@@ -40,13 +40,17 @@ const AppSidebar: React.FC = () => {
         {
           icon: <GridIcon />,
           name: "Dashboard",
-          subItems: [{ name: "Ecommerce", path: "/" }],
+          subItems: [
+            { name: "Sức chứa bãi", path: "/" },
+            { name: "Thống kê doanh thu", path: constants.routes.revenueStatistics }
+          ],
         },
         {
           icon: <GridIcon />,
           name: "Kho bãi",
           subItems: [
-            { name: "Quản lý bãi", path: constants.routes.yard }
+            { name: "Quản lý bãi", path: constants.routes.yard },
+            { name: "Bản đồ bãi", path: constants.routes.yardMap }
           ],
         },
         {
@@ -62,6 +66,7 @@ const AppSidebar: React.FC = () => {
             { name: "Container", path: constants.routes.container },
             { name: "Khách hàng", path: constants.routes.customer },
             { name: "Phương tiện", path: constants.routes.vehicle },
+            { name: "Thiết bị IoT", path: constants.routes.iotDevice },
           ],
         },
       ];
@@ -81,9 +86,11 @@ const AppSidebar: React.FC = () => {
         },
         {
           icon: <TableIcon />,
-          name: "Bãi container",
+          name: "Quản lý bãi container",
           subItems: [
-            { name: "Xem theo bãi", path: constants.routes.dispatcher.yard },
+            { name: "Giám sát bãi", path: constants.routes.dispatcher.yard },
+            { name: "Sổ cái kho", path: constants.routes.dispatcher.inventory },
+            { name: "Bản đồ bãi", path: constants.routes.dispatcher.yardMap },
           ],
         },
         {

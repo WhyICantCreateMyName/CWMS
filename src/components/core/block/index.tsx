@@ -10,6 +10,7 @@ import { BlockInterface } from "@/types";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { ChevronLeftIcon, ZoomInIcon, ZoomOutIcon, MinimizeIcon } from "@/icons";
 import { MousePointer2, Square, Hand, Save, Trash2, Plus } from "lucide-react";
+import { Toast } from "@/context/ToastContext";
 
 const Controls = () => {
     const { zoomIn, zoomOut, resetTransform } = useControls();
@@ -203,11 +204,11 @@ export default function BlockComponent({ id }: { id: string }) {
                     await updateBlock({ blockId: b.id as number, data: payload });
                 }
             }
-            alert("Đã lưu sơ đồ bãi thành công!");
+            Toast.show({ title: "Thành công", message: "Đã lưu sơ đồ bãi thành công!", variant: "success" });
             setDeletedBlockIds([]); // Xóa vết
         } catch (err) {
             console.error("Lỗi khi lưu sơ đồ:", err);
-            alert("Có lỗi xảy ra khi lưu sơ đồ.");
+            Toast.show({ title: "Lỗi", message: "Có lỗi xảy ra khi lưu sơ đồ.", variant: "error" });
         }
     };
 

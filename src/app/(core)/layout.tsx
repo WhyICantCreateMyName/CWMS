@@ -5,10 +5,11 @@ import { useAuthContext } from "@/context/AuthContext";
 import AppHeader from "@/layout/AppHeader";
 import AppSidebar from "@/layout/AppSidebar";
 import Backdrop from "@/layout/Backdrop";
-import React from "react";
-import { redirect } from "next/navigation";
+import React, { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import constants from "@/constants";
 import PageSpinner from "@/components/common/PageSpinner";
+import GlobalIotAlert from "@/components/core/GlobalIotAlert";
 
 export default function CoreLayout({
   children,
@@ -17,6 +18,13 @@ export default function CoreLayout({
 }) {
   const { isExpanded, isHovered, isMobileOpen } = useSidebar();
   const { user, isLoading } = useAuthContext();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!isLoading && !user) {
+      router.replace(constants.routes.signIn);
+    }
+  }, [user, isLoading, router]);
 
   const mainContentMargin = isMobileOpen
     ? "ml-0"
@@ -24,12 +32,7 @@ export default function CoreLayout({
       ? "lg:ml-[290px]"
       : "lg:ml-[90px]";
 
-  if (isLoading) return <PageSpinner />;
-
-  if (!user) {
-    redirect(constants.routes.signIn);
-    return null;
-  }
+  if (isLoading || !user) return <PageSpinner />;
 
   return (
     <div className="min-h-screen xl:flex">
@@ -43,6 +46,7 @@ export default function CoreLayout({
           {children}
         </div>
       </div>
+      <GlobalIotAlert />
     </div>
   );
 }

@@ -15,6 +15,13 @@ export const getBlockById = async (blockId: number) => {
     });
 };
 
+export const getBlockOccupancy = async (blockId: number) => {
+    return await axios({
+        method: 'GET',
+        url: `/block/${blockId}/occupancy`,
+    });
+};
+
 export const createBlock = async (data: BlockInterface.CreateBlock) => {
     return await axios({
         method: 'POST',

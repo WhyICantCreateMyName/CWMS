@@ -2,19 +2,14 @@ import constants from '@/constants';
 import { QueryParams, JobOrderInterface } from '@/types';
 import axios from './axios';
 
-interface JobOrderQueryParams extends QueryParams {
-    isoCode?: string;
-    driverId?: string;
-}
-
-export const getJobOrders = async (queryParams: JobOrderQueryParams) => {
+export const getJobOrders = async (queryParams: JobOrderInterface.JobOrderQueryParams) => {
     let query = '/job-order?';
     if (queryParams.page) query += `page=${queryParams.page}&`;
     if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
     if (queryParams.isoCode) query += `isoCode=${queryParams.isoCode}&`;
     if (queryParams.driverId) query += `driverId=${queryParams.driverId}&`;
     if (queryParams.status) query += `status=${queryParams.status}&`;
-    query += `limit=${constants.limit}`;
+    query += `limit=${queryParams.limit || constants.limit}`;
 
     return await axios({
         method: 'GET',

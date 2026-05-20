@@ -1,6 +1,5 @@
 import TableActionButton from "@/components/ui/button/TableActionButton";
 import { TableRow, TableCell } from "@/components/ui/table";
-import { Toast } from "@/context/ToastContext";
 import { useYard } from "@/hooks/useYard";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/icons";
 import { YardInterface } from "@/types";
@@ -8,11 +7,14 @@ import { useState } from "react";
 import StatusChangeButton from "@/components/ui/button/StatusChangeButton";
 import DragSelectImage from "@/components/ui/images/DragSelectImage";
 import constants from "@/constants";
+import MapPicker from "@/components/core/dispatcher/job-order/MapPicker";
 
 type FormData = {
     yardName: string;
     address: string;
     status: string;
+    latitude: string;
+    longitude: string;
 }
 
 export default function Row({
@@ -31,9 +33,12 @@ export default function Row({
     const [formData, setFormData] = useState<FormData>({
         yardName: item?.yardName || "",
         address: item?.address || "",
-        status: item?.status || "Active"
+        status: item?.status || "Active",
+        latitude: item?.latitude?.toString() || "",
+        longitude: item?.longitude?.toString() || ""
     });
     const [isEdited, setIsEdited] = useState(false);
+    const [showMapPicker, setShowMapPicker] = useState(false);
 
     const { createYard, updateYard, deleteYard } = useYard();
 
@@ -43,67 +48,42 @@ export default function Row({
     }
 
     const handleCreateSubmit = async () => {
-        const result = await createYard({ yardName: formData.yardName, address: formData.address, _2dMap: _2dMapImage });
-        setIsCreating?.(false);
+        const result = await createYard({
+            yardName: formData.yardName,
+            address: formData.address,
+            _2dMap: _2dMapImage,
+            latitude: formData.latitude ? parseFloat(formData.latitude) : undefined,
+            longitude: formData.longitude ? parseFloat(formData.longitude) : undefined
+        });
+
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã thêm mới bãi "${formData.yardName}"!`,
-                variant: "success",
-            });
+            setIsCreating?.(false);
             mutate?.();
-        }
-        else if (result === 409) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Bãi "${formData.yardName}" đã tồn tại!`,
-                variant: "error",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi thêm mới bãi "${formData.yardName}"!`,
-                variant: "error",
-            });
         }
     }
 
     const handleUpdateSubmit = async () => {
-        const result = item && await updateYard({ yardId: item.yardId, data: { _2dMap: _2dMapImage, ...formData } });
+        const result = item && await updateYard({
+            yardId: item.yardId,
+            data: {
+                _2dMap: _2dMapImage,
+                yardName: formData.yardName,
+                address: formData.address,
+                status: formData.status,
+                latitude: formData.latitude ? parseFloat(formData.latitude) : undefined,
+                longitude: formData.longitude ? parseFloat(formData.longitude) : undefined
+            }
+        });
         if (result === 200) {
             setIsEditing(false);
-            Toast.show({
-                title: "Thành công",
-                message: `Đã cập nhật bãi "${formData.yardName}"!`,
-                variant: "success",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi cập nhật bãi "${formData.yardName}"!`,
-                variant: "error",
-            });
+            mutate?.();
         }
     }
 
     const handleDeleteSubmit = async () => {
         const result = item && await deleteYard({ yardId: item.yardId });
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã xóa bãi "${formData.yardName}"!`,
-                variant: "success",
-            });
             mutate?.();
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi xóa bãi "${formData.yardName}"!`,
-                variant: "error",
-            });
         }
     }
 
@@ -139,18 +119,52 @@ export default function Row({
                 />
             </TableCell>
             <TableCell className="px-4 py-3 text-gray-500 text-center text-theme-sm dark:text-gray-400">
-                <input
-                    type="text"
-                    name="address"
-                    value={formData.address}
-                    onChange={handleFormDataChange}
-                    className={
-                        "bg-transparent px-2 py-2 rounded-md focus:text-black dark:focus:text-white " +
-                        ((isEditing || !item) ? "border-[2px] border-gray-400 focus:border-blue-500 outline-orange-500" : "cursor-not-allowed border-none")
-                    }
-                    disabled={!isEditing && !!item}
-                    placeholder="Khu công nghệ cao..."
-                />
+                <div className="flex items-center justify-start gap-2">
+                    <input
+                        type="text"
+                        name="address"
+                        value={formData.address}
+                        onChange={handleFormDataChange}
+                        className={
+                            "bg-transparent px-2 py-2 rounded-md focus:text-black dark:focus:text-white flex-1 min-w-[200px] " +
+                            ((isEditing || !item) ? "border-[2px] border-gray-400 focus:border-blue-500 outline-orange-500" : "cursor-not-allowed border-none")
+                        }
+                        disabled={!isEditing && !!item}
+                        placeholder="Khu công nghệ cao..."
+                    />
+                    {(isEditing || !item) && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => setShowMapPicker(true)}
+                                className="px-2.5 py-2 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/10 dark:hover:bg-brand-500/20 text-brand-500 hover:text-brand-600 rounded-lg text-xs font-semibold transition-all border border-brand-200/50 dark:border-brand-500/20 flex items-center gap-1 shrink-0 animate-pulse-subtle"
+                                title="Chọn từ bản đồ"
+                            >
+                                📍 Bản đồ {formData.latitude && formData.longitude ? "✓" : ""}
+                            </button>
+                            {showMapPicker && (
+                                <MapPicker
+                                    initialLat={formData.latitude ? parseFloat(formData.latitude) : undefined}
+                                    initialLng={formData.longitude ? parseFloat(formData.longitude) : undefined}
+                                    initialName={formData.address || ""}
+                                    title="Chọn vị trí kho bãi"
+                                    yards={[]}
+                                    onClose={() => setShowMapPicker(false)}
+                                    onConfirm={(lat, lng, name) => {
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            latitude: lat.toFixed(6),
+                                            longitude: lng.toFixed(6),
+                                            address: !item ? name : prev.address
+                                        }));
+                                        setIsEdited(true);
+                                        setShowMapPicker(false);
+                                    }}
+                                />
+                            )}
+                        </>
+                    )}
+                </div>
             </TableCell>
             <TableCell className="px-4 py-3 text-gray-500 text-center text-theme-sm dark:text-gray-400">
                 <DragSelectImage

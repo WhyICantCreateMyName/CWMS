@@ -1,18 +1,42 @@
 import React, { useState } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/icons";
+import { Toast } from "@/context/ToastContext";
+import constants from "@/constants";
 
 type PaginationProps = {
+    id: string;
     currentPage: number;
-    totalPages: number;
+    totalItems: number;
+    limit?: number;
     onPageChange: (page: number) => void;
+    onLimitChange?: (limit: number) => void;
 };
 
-const Pagination: React.FC<PaginationProps> = ({
+export default function Pagination({
+    id,
     currentPage,
-    totalPages,
+    totalItems,
+    limit = constants.limit,
     onPageChange,
-}) => {
+    onLimitChange
+}: PaginationProps) {
+    const totalPages = Math.max(1, Math.ceil(totalItems / limit));
     const [jumpPage, setJumpPage] = useState("");
+
+    React.useEffect(() => {
+        const savedLimit = localStorage.getItem(`pagination_limit_${id}`);
+        if (savedLimit && onLimitChange) {
+            const parsedLimit = parseInt(savedLimit);
+            if (parsedLimit !== limit) {
+                onLimitChange(parsedLimit);
+            }
+        }
+    }, [id]);
+
+    const handleLimitChange = (newLimit: number) => {
+        localStorage.setItem(`pagination_limit_${id}`, newLimit.toString());
+        onLimitChange?.(newLimit);
+    };
 
     const rangeSize = Math.min(3, totalPages);
     let startPage = Math.max(currentPage - 1, 1);
@@ -37,6 +61,13 @@ const Pagination: React.FC<PaginationProps> = ({
                 onPageChange(page);
                 setJumpPage("");
             }
+            else {
+                Toast.show({
+                    title: "Lỗi",
+                    message: "Số trang không hợp lệ",
+                    variant: "error"
+                })
+            }
         }
     };
 
@@ -54,43 +85,60 @@ const Pagination: React.FC<PaginationProps> = ({
     );
 
     return (
-        <div className="flex items-center justify-center my-2 gap-2">
-            <input
-                type="number"
-                min="1"
-                max={totalPages}
-                value={jumpPage}
-                onChange={(e) => setJumpPage(e.target.value)}
-                onKeyDown={handleJump}
-                placeholder="Trang"
-                className="w-16 h-10 rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 text-center text-sm focus:border-brand-500 focus:outline-none"
-            />
-
-            <button
-                onClick={() => onPageChange(currentPage - 1)}
-                disabled={currentPage === 1}
-                className="flex items-center h-10 justify-center rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-gray-700 shadow-theme-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03] text-sm"
-            >
-                <ChevronLeftIcon className="h-8 w-8 fill-gray-600 dark:fill-gray-400" />
-            </button>
-
+        <div className="flex items-center justify-between p-4 bg-white dark:bg-transparent">
             <div className="flex items-center gap-2">
-                {renderPageButton(1)}
-                {showLeftEllipsis && <span className="px-1 text-gray-500">...</span>}
-                {filteredMiddlePages.map((page) => renderPageButton(page))}
-                {showRightEllipsis && <span className="px-1 text-gray-500">...</span>}
-                {totalPages > 1 && renderPageButton(totalPages)}
+                <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">Hiển thị</span>
+                <select
+                    value={limit}
+                    onChange={(e) => handleLimitChange(Number(e.target.value))}
+                    className="h-10 rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 px-2 text-sm focus:border-brand-500 focus:outline-none"
+                >
+                    {[10, 20, 50, 100].map(val => (
+                        <option key={val} value={val}>{val}</option>
+                    ))}
+                </select>
+                <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">bản ghi</span>
             </div>
 
-            <button
-                onClick={() => onPageChange(currentPage + 1)}
-                disabled={currentPage === totalPages}
-                className="flex items-center justify-center rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-gray-700 shadow-theme-xs text-sm hover:bg-gray-50 h-10 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
-            >
-                <ChevronRightIcon className="h-8 w-8 fill-gray-600 dark:fill-gray-400" />
-            </button>
+            <div className="flex items-center gap-2">
+                <button
+                    onClick={() => onPageChange(currentPage - 1)}
+                    disabled={currentPage === 1}
+                    className="flex items-center h-10 justify-center rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-gray-700 shadow-theme-xs hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03] text-sm"
+                >
+                    <ChevronLeftIcon className="h-8 w-8 fill-gray-600 dark:fill-gray-400" />
+                </button>
+
+                <div className="flex items-center gap-1">
+                    {renderPageButton(1)}
+                    {showLeftEllipsis && <span className="px-1 text-gray-500">...</span>}
+                    {filteredMiddlePages.map((page) => renderPageButton(page))}
+                    {showRightEllipsis && <span className="px-1 text-gray-500">...</span>}
+                    {totalPages > 1 && renderPageButton(totalPages)}
+                </div>
+
+                <button
+                    onClick={() => onPageChange(currentPage + 1)}
+                    disabled={currentPage === totalPages}
+                    className="flex items-center justify-center rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-gray-700 shadow-theme-xs text-sm hover:bg-gray-50 h-10 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
+                >
+                    <ChevronRightIcon className="h-8 w-8 fill-gray-600 dark:fill-gray-400" />
+                </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+                <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">Đến trang</span>
+                <input
+                    type="number"
+                    min="1"
+                    max={totalPages}
+                    value={jumpPage}
+                    onChange={(e) => setJumpPage(e.target.value)}
+                    onKeyDown={handleJump}
+                    placeholder="Số"
+                    className="w-16 h-10 rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 text-center text-sm focus:border-brand-500 focus:outline-none"
+                />
+            </div>
         </div>
     );
-};
-
-export default Pagination;
+}

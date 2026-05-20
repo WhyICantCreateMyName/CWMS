@@ -1,3 +1,5 @@
+import { QueryParams } from ".";
+
 export interface Container {
   totalCount: number;
   isoCode: string;
@@ -22,4 +24,8 @@ export interface UpdateContainer {
   maxPayload?: number;
   state?: string;
   status?: string;
+}
+
+export interface ContainerQueryParams extends QueryParams {
+  state?: string;
 }

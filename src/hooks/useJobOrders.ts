@@ -2,15 +2,11 @@ import { JobOrderApi } from "@/services";
 import { JobOrderInterface, PaginationResponse, QueryParams } from "@/types";
 import useSWR, { mutate } from "swr";
 import useSWRMutation from "swr/mutation";
-import { useEffect } from "react";
 import { useScreenSocket } from "./useSocket";
+import { Toast } from "@/context/ToastContext";
+import { useEffect } from "react";
 
-interface JobOrderQueryParams extends QueryParams {
-  isoCode?: string;
-  driverId?: string;
-}
-
-export const useJobOrders = (params: JobOrderQueryParams) => {
+export const useJobOrders = (params: JobOrderInterface.JobOrderQueryParams) => {
   const swr = useSWR(
     ["jobOrders", params],
     async () => {
@@ -27,7 +23,7 @@ export const useJobOrders = (params: JobOrderQueryParams) => {
 
   // Real-time synchronization integrated into the hook
   const { lastUpdate } = useScreenSocket("JobOrder");
-  
+
   useEffect(() => {
     if (lastUpdate) {
       console.log("[useJobOrders] Socket update detected, mutating SWR cache...");
@@ -55,7 +51,12 @@ export const useJobOrder = () => {
     "createJobOrder",
     async (_key: string, { arg }: { arg: JobOrderInterface.CreateJobOrder }) => {
       const result = await JobOrderApi.createJobOrder(arg);
-      mutate(["jobOrders", {}], undefined, { revalidate: true });
+      if (result.status === 200 || result.status === 201) {
+        Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới lệnh công việc!", variant: "success" });
+        mutate(["jobOrders", {}], undefined, { revalidate: true });
+      } else {
+        Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới lệnh công việc!", variant: "error" });
+      }
       return result.status;
     }
   );
@@ -64,6 +65,11 @@ export const useJobOrder = () => {
     "updateJobOrder",
     async (_key: string, { arg }: { arg: { jobId: string; data: JobOrderInterface.UpdateJobOrder } }) => {
       const result = await JobOrderApi.updateJobOrder(arg.jobId, arg.data);
+      if (result.status === 200) {
+        Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật lệnh công việc!", variant: "success" });
+      } else {
+        Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật lệnh công việc!", variant: "error" });
+      }
       return result.status;
     }
   );
@@ -72,6 +78,11 @@ export const useJobOrder = () => {
     "deleteJobOrder",
     async (_key: string, { arg }: { arg: { jobId: string } }) => {
       const result = await JobOrderApi.deleteJobOrder(arg.jobId);
+      if (result.status === 200) {
+        Toast.show({ title: "Thành công", message: result.data?.message || "Đã hủy lệnh công việc!", variant: "success" });
+      } else {
+        Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi hủy lệnh công việc!", variant: "error" });
+      }
       return result.status;
     }
   );
@@ -88,3 +99,4 @@ export const useJobOrder = () => {
     deleteError,
   };
 };
+

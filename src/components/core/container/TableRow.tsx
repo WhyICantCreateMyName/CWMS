@@ -2,7 +2,6 @@ import Input from "@/components/form/input/InputField";
 import Select from "@/components/form/Select";
 import TableActionButton from "@/components/ui/button/TableActionButton";
 import { TableRow, TableCell } from "@/components/ui/table";
-import { Toast } from "@/context/ToastContext";
 import { useContainer } from "@/hooks/useContainer";
 import { ContainerInterface } from "@/types";
 import { useState } from "react";
@@ -54,28 +53,10 @@ export default function Row({
 
     const handleCreateSubmit = async () => {
         const result = await createContainer({ isoCode: formData.isoCode, sizeType: formData.sizeType, weight: formData.tareWeight, maxPayload: formData.maxPayload, state: formData.state });
-        setIsCreating?.(false);
+        
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã thêm mới container "${formData.isoCode}"!`,
-                variant: "success",
-            });
+            setIsCreating?.(false);
             mutate?.();
-        }
-        else if (result === 409) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Container "${formData.isoCode}" đã tồn tại!`,
-                variant: "error",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi thêm mới container "${formData.isoCode}"!`,
-                variant: "error",
-            });
         }
     }
 
@@ -83,44 +64,14 @@ export default function Row({
         const result = item && await updateContainer({ isoCode: item.isoCode, data: { sizeType: formData.sizeType, weight: formData.tareWeight, maxPayload: formData.maxPayload, state: formData.state, status: formData.status } });
         if (result === 200) {
             setIsEditing(false);
-            Toast.show({
-                title: "Thành công",
-                message: `Đã cập nhật container "${formData.isoCode}"!`,
-                variant: "success",
-            });
-        }
-        else if (result === 409) {
-            Toast.show({
-                title: "Lỗi",
-                message: `Container "${formData.isoCode}" đã tồn tại!`,
-                variant: "error",
-            });
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi cập nhật container "${formData.isoCode}"!`,
-                variant: "error",
-            });
+            mutate?.();
         }
     }
 
     const handleDeleteSubmit = async () => {
         const result = item && await deleteContainer({ isoCode: item.isoCode });
         if (result === 200) {
-            Toast.show({
-                title: "Thành công",
-                message: `Đã xóa container "${formData.isoCode}"!`,
-                variant: "success",
-            });
             mutate?.();
-        }
-        else {
-            Toast.show({
-                title: "Lỗi",
-                message: `Có lỗi xảy ra khi xóa container "${formData.isoCode}"!`,
-                variant: "error",
-            });
         }
     }
 

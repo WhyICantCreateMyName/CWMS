@@ -14,17 +14,13 @@ import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
 
 export default function UserTable() {
     const [page, setPage] = useState(1);
+    const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
-    const [totalPages, setTotalPages] = useState(1);
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: users, isLoading, error, mutate } = useUsers({ page, status });
+    const { data: users, isLoading, error, mutate } = useUsers({ page, status, limit });
 
-    useEffect(() => {
-        if (users && users.total) {
-            setTotalPages(Math.ceil(users.total / constants.limit));
-        }
-    }, [users?.total]);
+
 
     const [optIndex, setOptIndex] = useState(0);
     const option = (
@@ -84,11 +80,16 @@ export default function UserTable() {
 
                             </div>
                         </div>
-                        <Pagination
-                            currentPage={page}
-                            totalPages={totalPages}
-                            onPageChange={setPage}
-                        />
+                        {users && users.total > 0 && (
+                            <Pagination
+                                id="user"
+                                currentPage={page}
+                                totalItems={users.total}
+                                limit={limit}
+                                onPageChange={setPage}
+                                onLimitChange={setLimit}
+                            />
+                        )}
                     </div>
                 </ComponentCard>
             </div>
