@@ -13,7 +13,7 @@ namespace CWMS_API.Controllers
 
             if (!System.IO.File.Exists(filePath))
             {
-                return NotFound(new { message = "File not found!" });
+                throw new CWMS_API.Utils.AppException("Không tìm thấy file hệ thống.", System.Net.HttpStatusCode.NotFound);
             }
 
             var contentType = "application/octet-stream";

@@ -4,6 +4,7 @@ using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using CWMS_API.Services;
 
 namespace CWMS_API.Controllers
 {
@@ -23,6 +24,7 @@ namespace CWMS_API.Controllers
         public decimal Tier2Fee { get; set; }
         public decimal Tier3Fee { get; set; }
         public decimal ReeferPowerFee { get; set; }
+        public decimal InternalTransportFee { get; set; }
     }
 
     public class UpdateContractRequest
@@ -40,6 +42,7 @@ namespace CWMS_API.Controllers
         public decimal? Tier2Fee { get; set; }
         public decimal? Tier3Fee { get; set; }
         public decimal? ReeferPowerFee { get; set; }
+        public decimal? InternalTransportFee { get; set; }
         public string? Status { get; set; }
     }
 
@@ -48,13 +51,11 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class ContractsController : ControllerBase
     {
-        private readonly DBContext _context;
-        private readonly int _maxLimit;
+        private readonly Contracts _contractsService;
 
-        public ContractsController(DBContext context, IConfiguration config)
+        public ContractsController(Contracts contractsService)
         {
-            _context = context;
-            _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
+            _contractsService = contractsService;
         }
 
         [HttpGet]
@@ -65,33 +66,7 @@ namespace CWMS_API.Controllers
             [FromQuery] Guid? customerId = null,
             [FromQuery] string? status = null)
         {
-            if (page < 1) page = 1;
-            if (limit < 1) limit = 10;
-            if (limit > _maxLimit) limit = _maxLimit;
-
-            var query = _context.Contracts.Include(c => c.Customer).AsQueryable();
-
-            if (!string.IsNullOrEmpty(keyword))
-            {
-                query = query.Where(c => c.ContractNumber.Contains(keyword) || c.Customer.CompanyName.Contains(keyword));
-            }
-
-            if (customerId.HasValue)
-            {
-                query = query.Where(c => c.CustomerId == customerId);
-            }
-
-            if (!string.IsNullOrEmpty(status))
-            {
-                query = query.Where(c => c.Status == status);
-            }
-
-            var total = await query.CountAsync();
-            var items = await query
-                .OrderByDescending(c => c.CreateAt)
-                .Skip((page - 1) * limit)
-                .Take(limit)
-                .ToListAsync();
+            var (total, items) = await _contractsService.GetContractsAsync(page, limit, keyword, customerId, status);
 
             var formattedItems = items.Select(c => new
             {
@@ -109,6 +84,7 @@ namespace CWMS_API.Controllers
                 c.Tier2Fee,
                 c.Tier3Fee,
                 c.ReeferPowerFee,
+                c.InternalTransportFee,
                 c.Status,
                 c.Customer
             });
@@ -119,9 +95,7 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetContractById(Guid id)
         {
-            var contract = await _context.Contracts.Include(c => c.Customer).FirstOrDefaultAsync(c => c.ContractId == id);
-
-            if (contract == null) return NotFound(new { message = "Contract not found" });
+            var contract = await _contractsService.GetContractByIdAsync(id);
 
             return Ok(new
             {
@@ -139,6 +113,7 @@ namespace CWMS_API.Controllers
                 contract.Tier2Fee,
                 contract.Tier3Fee,
                 contract.ReeferPowerFee,
+                contract.InternalTransportFee,
                 contract.Status,
                 contract.Customer
             });
@@ -147,46 +122,15 @@ namespace CWMS_API.Controllers
         [HttpPost]
         public async Task<IActionResult> CreateContract([FromBody] CreateContractRequest request)
         {
-            if (request.StartDate > request.EndDate)
-            {
-                return BadRequest(new { message = "Start date cannot be greater than end date" });
-            }
-
-            if (request.Tier1MaxDay <= request.FreeDays)
-            {
-                return BadRequest(new { message = "Tier 1 max day must be strictly greater than free days" });
-            }
-
-            if (request.Tier2MaxDay <= request.Tier1MaxDay)
-            {
-                return BadRequest(new { message = "Tier 2 max day must be strictly greater than tier 1 max day" });
-            }
-
-            var customerExists = await _context.Customers.AnyAsync(c => c.CustomerId == request.CustomerId);
-
-            if (!customerExists)
-            {
-                return BadRequest(new { message = "Customer not found" });
-            }
-
-            var contractExists = await _context.Contracts.AnyAsync(c => c.ContractNumber == request.ContractNumber);
-
-            if (contractExists)
-            {
-                return BadRequest(new { message = "Contract number already exists" });
-            }
-
             try
             {
                 var contract = new Contract
                 {
-                    ContractId = Guid.NewGuid(),
                     CustomerId = request.CustomerId,
                     ContractNumber = request.ContractNumber,
                     StartDate = DateOnly.FromDateTime(request.StartDate),
                     EndDate = DateOnly.FromDateTime(request.EndDate),
                     Lolo20ftFee = request.Lolo20ftFee,
-                    Lolo40ft45ftFee = Math.Max(request.Lolo40ftFee, request.Lolo45ftFee),
                     FreeDays = request.FreeDays,
                     Tier1MaxDay = request.Tier1MaxDay,
                     Tier1Fee = request.Tier1Fee,
@@ -194,18 +138,20 @@ namespace CWMS_API.Controllers
                     Tier2Fee = request.Tier2Fee,
                     Tier3Fee = request.Tier3Fee,
                     ReeferPowerFee = request.ReeferPowerFee,
-                    Status = "Active",
-                    CreateAt = DateTime.UtcNow
+                    InternalTransportFee = request.InternalTransportFee
                 };
 
-                _context.Contracts.Add(contract);
-                await _context.SaveChangesAsync();
+                await _contractsService.CreateContractAsync(contract, request.Lolo40ftFee, request.Lolo45ftFee);
 
-                return Ok(new { message = "Contract created successfully" });
+                return Ok(new { message = "Thêm mới hợp đồng thành công" });
+            }
+            catch (AppException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi thêm mới hợp đồng: " + ex.Message);
             }
         }
 
@@ -214,54 +160,34 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var contract = await _context.Contracts.FindAsync(id);
-
-                if (contract == null)
+                var contract = new Contract
                 {
-                    return NotFound(new { message = "Contract not found" });
-                }
+                    ContractNumber = request.ContractNumber ?? string.Empty,
+                    StartDate = request.StartDate.HasValue ? DateOnly.FromDateTime(request.StartDate.Value) : DateOnly.MinValue,
+                    EndDate = request.EndDate.HasValue ? DateOnly.FromDateTime(request.EndDate.Value) : DateOnly.MinValue,
+                    Lolo20ftFee = request.Lolo20ftFee ?? 0,
+                    FreeDays = request.FreeDays ?? -1,
+                    Tier1MaxDay = request.Tier1MaxDay ?? 0,
+                    Tier1Fee = request.Tier1Fee ?? -1,
+                    Tier2MaxDay = request.Tier2MaxDay ?? 0,
+                    Tier2Fee = request.Tier2Fee ?? -1,
+                    Tier3Fee = request.Tier3Fee ?? -1,
+                    ReeferPowerFee = request.ReeferPowerFee ?? -1,
+                    InternalTransportFee = request.InternalTransportFee ?? -1,
+                    Status = request.Status
+                };
 
-                if (!string.IsNullOrEmpty(request.ContractNumber))
-                {
-                    var numberConflict = await _context.Contracts.AnyAsync(c => c.ContractNumber == request.ContractNumber && c.ContractId != id);
+                await _contractsService.UpdateContractAsync(id, contract, request.Lolo40ftFee, request.Lolo45ftFee);
 
-                    if (numberConflict)
-                    {
-                        return BadRequest(new { message = "Contract number already exists" });
-                    }
-                    contract.ContractNumber = request.ContractNumber;
-                }
-
-                if (request.StartDate.HasValue) contract.StartDate = DateOnly.FromDateTime(request.StartDate.Value);
-                if (request.EndDate.HasValue) contract.EndDate = DateOnly.FromDateTime(request.EndDate.Value);
-
-                if (contract.StartDate > contract.EndDate)
-                {
-                    return BadRequest(new { message = "Start date cannot be greater than end date" });
-                }
-
-                if (request.Lolo20ftFee.HasValue) contract.Lolo20ftFee = request.Lolo20ftFee.Value;
-                if (request.Lolo40ftFee > 0 || request.Lolo45ftFee > 0)
-                {
-                    contract.Lolo40ft45ftFee = Math.Max(request.Lolo40ftFee, request.Lolo45ftFee);
-                }
-
-                if (request.FreeDays.HasValue) contract.FreeDays = request.FreeDays.Value;
-                if (request.Tier1MaxDay.HasValue) contract.Tier1MaxDay = request.Tier1MaxDay.Value;
-                if (request.Tier1Fee.HasValue) contract.Tier1Fee = request.Tier1Fee.Value;
-                if (request.Tier2MaxDay.HasValue) contract.Tier2MaxDay = request.Tier2MaxDay.Value;
-                if (request.Tier2Fee.HasValue) contract.Tier2Fee = request.Tier2Fee.Value;
-                if (request.Tier3Fee.HasValue) contract.Tier3Fee = request.Tier3Fee.Value;
-                if (request.ReeferPowerFee.HasValue) contract.ReeferPowerFee = request.ReeferPowerFee.Value;
-                if (request.Status != null) contract.Status = request.Status;
-
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Contract updated successfully" });
+                return Ok(new { message = "Cập nhật hợp đồng thành công" });
+            }
+            catch (AppException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi cập nhật hợp đồng: " + ex.Message);
             }
         }
 
@@ -270,34 +196,17 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var contract = await _context.Contracts
-                    .Include(c => c.InventoryLedgers)
-                    .Include(c => c.Invoices)
-                    .FirstOrDefaultAsync(c => c.ContractId == id);
+                await _contractsService.DeleteContractAsync(id);
 
-                if (contract == null)
-                {
-                    return NotFound(new { message = "Contract not found" });
-                }
-
-                if (contract.InventoryLedgers.Any())
-                {
-                    return BadRequest(new { message = "Cannot delete contract because it exists in inventory ledger" });
-                }
-
-                if (contract.Invoices.Any())
-                {
-                    return BadRequest(new { message = "Cannot delete contract because it has associated invoices" });
-                }
-
-                contract.Status = "Deactivated";
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Contract deactivated successfully" });
+                return Ok(new { message = "Hủy hợp đồng thành công" });
+            }
+            catch (AppException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi xóa hợp đồng: " + ex.Message);
             }
         }
     }

@@ -33,6 +33,9 @@ public partial class Contract
 
     public decimal ReeferPowerFee { get; set; }
 
+    /// <summary>Phí vận chuyển nội bộ (VNĐ/chuyến) — áp dụng khi Job dùng xe nội bộ</summary>
+    public decimal InternalTransportFee { get; set; }
+
     public string? Status { get; set; }
 
     public DateTime? CreateAt { get; set; }

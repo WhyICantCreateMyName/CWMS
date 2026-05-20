@@ -38,6 +38,7 @@ public partial class DBContext : DbContext
     public virtual DbSet<Vehicle> Vehicles { get; set; }
 
     public virtual DbSet<Yard> Yards { get; set; }
+    public virtual DbSet<IotDevice> IotDevices { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -117,6 +118,18 @@ public partial class DBContext : DbContext
             entity.Property(e => e.Type)
                 .HasMaxLength(255)
                 .HasColumnName("type");
+            entity.Property(e => e.MinTemperature)
+                .HasPrecision(10, 2)
+                .HasColumnName("min_temperature");
+            entity.Property(e => e.MaxTemperature)
+                .HasPrecision(10, 2)
+                .HasColumnName("max_temperature");
+            entity.Property(e => e.MinHumidity)
+                .HasPrecision(10, 2)
+                .HasColumnName("min_humidity");
+            entity.Property(e => e.MaxHumidity)
+                .HasPrecision(10, 2)
+                .HasColumnName("max_humidity");
         });
 
         modelBuilder.Entity<Container>(entity =>
@@ -180,6 +193,10 @@ public partial class DBContext : DbContext
             entity.Property(e => e.ReeferPowerFee)
                 .HasPrecision(15, 2)
                 .HasColumnName("reefer_power_fee");
+            entity.Property(e => e.InternalTransportFee)
+                .HasPrecision(15, 2)
+                .HasDefaultValue(0m)
+                .HasColumnName("internal_transport_fee");
             entity.Property(e => e.StartDate).HasColumnName("start_date");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
@@ -262,9 +279,14 @@ public partial class DBContext : DbContext
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .HasColumnName("status");
-            entity.Property(e => e.TypeId).HasColumnName("type_id");
             entity.Property(e => e.YardId).HasColumnName("yard_id");
             entity.Property(e => e.JobId).HasColumnName("job_id");
+            entity.Property(e => e.TypeId).HasColumnName("type_id");
+            entity.Property(e => e.StorageDeadline).HasColumnName("storage_deadline");
+
+            entity.HasOne(d => d.Type).WithMany(p => p.InventoryLedgers)
+                .HasForeignKey(d => d.TypeId)
+                .HasConstraintName("inventory_ledger_type_id_fkey");
 
 
             entity.HasOne(d => d.Block).WithMany(p => p.InventoryLedgers)
@@ -282,9 +304,9 @@ public partial class DBContext : DbContext
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("inventory_ledger_iso_code_fkey");
 
-            entity.HasOne(d => d.Type).WithMany(p => p.InventoryLedgers)
-                .HasForeignKey(d => d.TypeId)
-                .HasConstraintName("inventory_ledger_type_id_fkey");
+            entity.Property(e => e.IsReefer)
+                .HasDefaultValue(false)
+                .HasColumnName("is_reefer");
 
             entity.HasOne(d => d.Yard).WithMany()
                 .HasForeignKey(d => d.YardId)
@@ -325,7 +347,7 @@ public partial class DBContext : DbContext
             entity.Property(e => e.PeriodStart).HasColumnName("period_start");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
-                .HasDefaultValueSql("'Draft'::character varying")
+                .HasDefaultValueSql("'DRAFT'::character varying")
                 .HasColumnName("status");
             entity.Property(e => e.Subtotal)
                 .HasPrecision(15, 2)
@@ -410,7 +432,7 @@ public partial class DBContext : DbContext
                 .HasColumnName("job_type");
             entity.Property(e => e.Status)
                 .HasMaxLength(30)
-                .HasDefaultValueSql("'Pending'::character varying")
+                .HasDefaultValueSql("'PENDING'::character varying")
                 .HasColumnName("status");
             entity.Property(e => e.YardId).HasColumnName("yard_id");
             entity.Property(e => e.BlockId).HasColumnName("block_id");
@@ -419,12 +441,44 @@ public partial class DBContext : DbContext
                 .HasColumnName("create_at");
             entity.Property(e => e.VehicleId).HasColumnName("vehicle_id");
             entity.Property(e => e.ContractId).HasColumnName("contract_id");
+            entity.Property(e => e.TypeId).HasColumnName("type_id");
             entity.Property(e => e.CargoWeight)
                 .HasPrecision(10, 2)
                 .HasColumnName("cargo_weight");
             entity.Property(e => e.OccupiedPos)
                 .HasColumnType("jsonb")
                 .HasColumnName("occupied_pos");
+            entity.Property(e => e.VerificationCode)
+                .HasColumnName("verification_code");
+            entity.Property(e => e.SealNo)
+                .HasColumnName("seal_no");
+
+            entity.Property(e => e.StartLat)
+                .HasPrecision(10, 8)
+                .HasColumnName("start_lat");
+            entity.Property(e => e.StartLng)
+                .HasPrecision(11, 8)
+                .HasColumnName("start_lng");
+            entity.Property(e => e.StartName)
+                .HasMaxLength(255)
+                .HasColumnName("start_name");
+            entity.Property(e => e.EndLat)
+                .HasPrecision(10, 8)
+                .HasColumnName("end_lat");
+            entity.Property(e => e.EndLng)
+                .HasPrecision(11, 8)
+                .HasColumnName("end_lng");
+            entity.Property(e => e.EndName)
+                .HasMaxLength(255)
+                .HasColumnName("end_name");
+            entity.Property(e => e.RouteGeometry)
+                .HasColumnName("route_geometry");
+            entity.Property(e => e.StorageDeadline)
+                .HasColumnName("storage_deadline");
+
+            entity.HasOne(d => d.Type).WithMany(p => p.JobOrders)
+                .HasForeignKey(d => d.TypeId)
+                .HasConstraintName("job_orders_type_id_fkey");
 
             entity.HasOne(d => d.Driver).WithMany(p => p.JobOrders)
                 .HasForeignKey(d => d.DriverId)
@@ -450,6 +504,10 @@ public partial class DBContext : DbContext
             entity.HasOne(d => d.Contract).WithMany()
                 .HasForeignKey(d => d.ContractId)
                 .HasConstraintName("job_orders_contract_id_fkey");
+
+            entity.Property(e => e.IsReefer)
+                .HasDefaultValue(false)
+                .HasColumnName("is_reefer");
         });
 
         modelBuilder.Entity<Role>(entity =>
@@ -560,6 +618,31 @@ public partial class DBContext : DbContext
             entity.Property(e => e.YardName)
                 .HasMaxLength(255)
                 .HasColumnName("yard_name");
+
+            entity.Property(e => e.Latitude)
+                .HasPrecision(10, 8)
+                .HasColumnName("latitude");
+
+            entity.Property(e => e.Longitude)
+                .HasPrecision(11, 8)
+                .HasColumnName("longitude");
+        });
+
+        modelBuilder.Entity<IotDevice>(entity =>
+        {
+            entity.HasKey(e => e.MacAddress).HasName("iot_devices_pkey");
+            entity.ToTable("iot_devices");
+            entity.Property(e => e.MacAddress).HasColumnName("mac_address");
+            entity.Property(e => e.DeviceName).HasColumnName("device_name");
+            entity.Property(e => e.Status).HasColumnName("status").HasDefaultValue("AVAILABLE");
+            entity.Property(e => e.LastSeen)
+                .HasColumnName("last_seen")
+                .HasDefaultValueSql("timezone('utc', now())");
+            entity.Property(e => e.ContainerIsoCode).HasColumnName("container_iso_code");
+
+            entity.HasOne(d => d.Container).WithMany()
+                .HasForeignKey(d => d.ContainerIsoCode)
+                .HasConstraintName("fk_iot_devices_container");
         });
 
         OnModelCreatingPartial(modelBuilder);

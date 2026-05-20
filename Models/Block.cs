@@ -15,11 +15,11 @@ public partial class Block
 
     public string? Status { get; set; }
 
-    public int? MaxRows { get; set; }
+    public int MaxRows { get; set; }
 
-    public int? MaxBays { get; set; }
+    public int MaxBays { get; set; }
 
-    public int? MaxTiers { get; set; }
+    public int MaxTiers { get; set; }
 
     public decimal PreferredSizeTeu { get; set; }
 

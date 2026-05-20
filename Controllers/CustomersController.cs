@@ -4,6 +4,7 @@ using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using CWMS_API.Services;
 
 namespace CWMS_API.Controllers
 {
@@ -29,13 +30,11 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class CustomersController : ControllerBase
     {
-        private readonly DBContext _context;
-        private readonly int _maxLimit;
+        private readonly Customers _customersService;
 
-        public CustomersController(DBContext context, IConfiguration config)
+        public CustomersController(Customers customersService)
         {
-            _context = context;
-            _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
+            _customersService = customersService;
         }
 
         [HttpGet]
@@ -45,24 +44,7 @@ namespace CWMS_API.Controllers
             [FromQuery] string? keyword = null,
             [FromQuery] string? status = null)
         {
-            if (page < 1) page = 1;
-            if (limit < 1) limit = 10;
-            if (limit > _maxLimit) limit = _maxLimit;
-
-            var query = _context.Customers.AsQueryable();
-
-            if (!string.IsNullOrEmpty(keyword))
-                query = query.Where(c => c.CompanyName.Contains(keyword) || c.TaxCode.Contains(keyword));
-
-            if (!string.IsNullOrEmpty(status))
-                query = query.Where(c => c.Status == status);
-
-            var total = await query.CountAsync();
-            var items = await query
-                .OrderBy(c => c.CompanyName)
-                .Skip((page - 1) * limit)
-                .Take(limit)
-                .ToListAsync();
+            var (total, items) = await _customersService.GetCustomersAsync(page, limit, keyword, status);
 
             return Ok(new { total, page, limit, data = items });
         }
@@ -70,9 +52,7 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetCustomerById(Guid id)
         {
-            var customer = await _context.Customers.FindAsync(id);
-
-            if (customer == null) return NotFound(new { message = "Customer not found" });
+            var customer = await _customersService.GetCustomerByIdAsync(id);
 
             return Ok(customer);
         }
@@ -84,22 +64,19 @@ namespace CWMS_API.Controllers
             {
                 var customer = new Customer
                 {
-                    CustomerId = Guid.NewGuid(),
                     CompanyName = request.CompanyName,
                     TaxCode = request.TaxCode,
                     Email = request.Email,
-                    Phone = request.Phone,
-                    Status = "Active"
+                    Phone = request.Phone
                 };
 
-                _context.Customers.Add(customer);
-                await _context.SaveChangesAsync();
+                await _customersService.CreateCustomerAsync(customer);
 
-                return Ok(new { message = "Customer created successfully" });
+                return Ok(new { message = "Thêm mới khách hàng thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi thêm mới khách hàng: " + ex.Message);
             }
         }
 
@@ -108,22 +85,22 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var customer = await _context.Customers.FindAsync(id);
-                if (customer == null) return NotFound(new { message = "Customer not found" });
+                var customer = new Customer
+                {
+                    CompanyName = request.CompanyName,
+                    TaxCode = request.TaxCode,
+                    Email = request.Email,
+                    Phone = request.Phone,
+                    Status = request.Status
+                };
 
-                if (request.CompanyName != null) customer.CompanyName = request.CompanyName;
-                if (request.TaxCode != null) customer.TaxCode = request.TaxCode;
-                if (request.Email != null) customer.Email = request.Email;
-                if (request.Phone != null) customer.Phone = request.Phone;
-                if (request.Status != null) customer.Status = request.Status;
+                await _customersService.UpdateCustomerAsync(id, customer);
 
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Customer updated successfully" });
+                return Ok(new { message = "Cập nhật thông tin khách hàng thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi cập nhật khách hàng: " + ex.Message);
             }
         }
 
@@ -132,30 +109,13 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var customer = await _context.Customers.FindAsync(id);
-                if (customer == null) return NotFound(new { message = "Customer not found" });
+                await _customersService.DeleteCustomerAsync(id);
 
-                // Logic sync from sp_delete_customer:
-                bool hasContracts = await _context.Contracts.AnyAsync(c => c.CustomerId == id);
-                if (hasContracts)
-                {
-                    return BadRequest(new { message = "Cannot delete customer because they have existing contracts" });
-                }
-
-                bool hasInvoices = await _context.Invoices.AnyAsync(i => i.CustomerId == id);
-                if (hasInvoices)
-                {
-                    return BadRequest(new { message = "Cannot delete customer because they have existing invoices" });
-                }
-
-                customer.Status = "Inactive";
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Customer deactivated (Inactive) successfully" });
+                return Ok(new { message = "Xóa khách hàng thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi xóa khách hàng: " + ex.Message);
             }
         }
     }

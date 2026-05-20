@@ -1,11 +1,19 @@
 using CWMS_API.Models;
 using CWMS_API.Utils;
+using CWMS_API.Middlewares;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text;
+using MongoDB.Bson;
+
+using MongoDB.Bson.Serialization;
+using MongoDB.Bson.Serialization.Serializers;
+
+// Cấu hình MongoDB Guid theo chuẩn mới
+BsonSerializer.RegisterSerializer(new GuidSerializer(GuidRepresentation.Standard));
 
 Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
 
@@ -17,9 +25,30 @@ DefaultTypeMap.MatchNamesWithUnderscores = true;
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddScoped<CWMS_API.Utils.YardPlanningService>();
 
+// Register business services
+builder.Services.AddScoped<CWMS_API.Services.CargoTypes>();
+builder.Services.AddScoped<CWMS_API.Services.Customers>();
+builder.Services.AddScoped<CWMS_API.Services.Vehicles>();
+builder.Services.AddScoped<CWMS_API.Services.Yards>();
+builder.Services.AddScoped<CWMS_API.Services.Blocks>();
+builder.Services.AddScoped<CWMS_API.Services.Containers>();
+builder.Services.AddScoped<CWMS_API.Services.Auth>();
+builder.Services.AddScoped<CWMS_API.Services.Users>();
+builder.Services.AddScoped<CWMS_API.Services.Contracts>();
+builder.Services.AddScoped<CWMS_API.Services.InventoryLedgers>();
+builder.Services.AddScoped<CWMS_API.Services.Invoices>();
+builder.Services.AddScoped<CWMS_API.Services.VnPayService>();
+builder.Services.AddScoped<CWMS_API.Services.JobOrders>();
+builder.Services.AddScoped<CWMS_API.Services.IotDevices>();
+
 
 // builder.Services.AddScoped<YardPlanningService>();
 builder.Services.AddSingleton<CWMS_API.Services.NotificationService>();
+builder.Services.AddSingleton<CWMS_API.Services.MongoDbService>();
+builder.Services.AddSingleton<CWMS_API.Services.IotMappingService>();
+builder.Services.AddSingleton<CWMS_API.Services.EmailService>();
+builder.Services.AddSingleton<CWMS_API.Services.MqttBackgroundService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CWMS_API.Services.MqttBackgroundService>());
 
 
 // Add services to the container.
@@ -30,16 +59,18 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
     });
 
+builder.Services.AddHttpClient();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowSpecificOrigins", builder =>
         builder.WithOrigins(
+            "https://www.thanhcanghaiphong.online",
+            "https://portal.thanhcanghaiphong.online",
             "http://localhost:3000",
-            "http://localhost:3001",
-            "http://localhost:3002",
-            "http://localhost:3003",
-            "https://robert-leafiest-kristen.ngrok-free.dev",
-            "http://26.49.193.156:3000"
+            "http://portal.localhost:3000",
+            "http://localhost:6633",
+            "http://localhost:8081"
         )
                .AllowAnyMethod()
                .AllowAnyHeader()
@@ -99,7 +130,7 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
-    options.RequireHttpsMetadata = true;
+    options.RequireHttpsMetadata = false; // Cloudflare handles TLS termination
     options.SaveToken = true;
     options.TokenValidationParameters = new TokenValidationParameters
     {
@@ -122,9 +153,25 @@ builder.Services.AddAuthentication(options =>
             {
                 context.Token = accessToken;
             }
-            else if (context.Request.Cookies.ContainsKey("jwt_token"))
+            else
             {
-                context.Token = context.Request.Cookies["jwt_token"];
+                var origin = context.Request.Headers["Origin"].ToString() ?? context.Request.Headers["Referer"].ToString() ?? "";
+                bool isPortalRequest = origin.Contains("portal.thanhcanghaiphong.online") || origin.Contains("portal.localhost");
+
+                if (isPortalRequest)
+                {
+                    if (context.Request.Cookies.ContainsKey("portal_jwt_token"))
+                    {
+                        context.Token = context.Request.Cookies["portal_jwt_token"];
+                    }
+                }
+                else
+                {
+                    if (context.Request.Cookies.ContainsKey("jwt_token"))
+                    {
+                        context.Token = context.Request.Cookies["jwt_token"];
+                    }
+                }
             }
             return Task.CompletedTask;
         }
@@ -134,13 +181,16 @@ builder.Services.AddAuthentication(options =>
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+app.UseMiddleware<ExceptionMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+// app.UseHttpsRedirection(); // Disabled: Cloudflare Tunnel handles TLS
+app.UseStaticFiles();
 
 app.UseRouting();
 app.UseCors("AllowSpecificOrigins");
@@ -149,6 +199,32 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", timestamp = DateTime.UtcNow }));
+
+app.MapGet("/test-db", async (DBContext context) =>
+{
+    try
+    {
+        bool canConnect = await context.Database.CanConnectAsync();
+        return Results.Ok(new { database = "PostgreSQL", status = canConnect ? "Connected" : "Disconnected" });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem($"PostgreSQL Connection Error: {ex.Message}");
+    }
+});
+
+app.MapGet("/test-mongo", async (CWMS_API.Services.MongoDbService mongoService) =>
+{
+    try
+    {
+        var data = await mongoService.GetAsync();
+        return Results.Ok(new { database = "MongoDB", status = "Connected", recordCount = data.Count });
+    }
+    catch (Exception ex)
+    {
+        return Results.Problem($"MongoDB Connection Error: {ex.Message}");
+    }
+});
 
 app.MapControllers();
 app.MapHub<CWMS_API.Hubs.DriverHub>("/hubs/driver");

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
@@ -8,7 +8,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CWMS_API.Migrations
 {
     /// <inheritdoc />
-    public partial class AddPreferredSizeTeuToBlock : Migration
+    public partial class InitialSync : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -21,7 +21,11 @@ namespace CWMS_API.Migrations
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
                     type = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying"),
-                    create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "now()")
+                    create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "now()"),
+                    min_temperature = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: true),
+                    max_temperature = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: true),
+                    min_humidity = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: true),
+                    max_humidity = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -37,6 +41,7 @@ namespace CWMS_API.Migrations
                     max_payload = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
                     state = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying"),
+                    create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false, defaultValueSql: "now()"),
                     tare_weight = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false)
                 },
                 constraints: table =>
@@ -82,7 +87,8 @@ namespace CWMS_API.Migrations
                     license_plate = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     vehicle_type = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: false),
                     is_internal = table.Column<bool>(type: "boolean", nullable: true, defaultValue: true),
-                    status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying")
+                    status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying"),
+                    create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -106,6 +112,26 @@ namespace CWMS_API.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "iot_devices",
+                columns: table => new
+                {
+                    mac_address = table.Column<string>(type: "text", nullable: false),
+                    device_name = table.Column<string>(type: "text", nullable: true),
+                    status = table.Column<string>(type: "text", nullable: false, defaultValue: "AVAILABLE"),
+                    last_seen = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "timezone('utc', now())"),
+                    container_iso_code = table.Column<string>(type: "character varying(11)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("iot_devices_pkey", x => x.mac_address);
+                    table.ForeignKey(
+                        name: "fk_iot_devices_container",
+                        column: x => x.container_iso_code,
+                        principalTable: "containers",
+                        principalColumn: "iso_code");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "contracts",
                 columns: table => new
                 {
@@ -124,7 +150,7 @@ namespace CWMS_API.Migrations
                     tier3_fee = table.Column<decimal>(type: "numeric(15,2)", precision: 15, scale: 2, nullable: false),
                     reefer_power_fee = table.Column<decimal>(type: "numeric(15,2)", precision: 15, scale: 2, nullable: false),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying"),
-                    created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "CURRENT_TIMESTAMP")
+                    create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -149,7 +175,8 @@ namespace CWMS_API.Migrations
                     license_class = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
                     email = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: false),
                     create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "now()"),
-                    status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying")
+                    status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying"),
+                    device_token = table.Column<string>(type: "text", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -168,13 +195,13 @@ namespace CWMS_API.Migrations
                     block_id = table.Column<int>(type: "integer", nullable: false)
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
                     block_name = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: false),
-                    weight_limit = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
+                    default_stack_weight_limit = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
                     yard_id = table.Column<int>(type: "integer", nullable: false),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Active'::character varying"),
-                    max_rows = table.Column<int>(type: "integer", nullable: true),
-                    max_bays = table.Column<int>(type: "integer", nullable: true),
-                    max_tiers = table.Column<int>(type: "integer", nullable: true),
-                    PreferredSizeTeu = table.Column<decimal>(type: "numeric", nullable: true),
+                    max_rows = table.Column<int>(type: "integer", nullable: false),
+                    max_bays = table.Column<int>(type: "integer", nullable: false),
+                    max_tiers = table.Column<int>(type: "integer", nullable: false),
+                    preferred_size_teu = table.Column<decimal>(type: "numeric(5,2)", precision: 5, scale: 2, nullable: false),
                     position = table.Column<List<int>>(type: "integer[]", nullable: true)
                 },
                 constraints: table =>
@@ -205,7 +232,7 @@ namespace CWMS_API.Migrations
                     total_amount = table.Column<decimal>(type: "numeric(15,2)", precision: 15, scale: 2, nullable: false),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true, defaultValueSql: "'Draft'::character varying"),
                     pdf_url = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
-                    created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "CURRENT_TIMESTAMP")
+                    create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true, defaultValueSql: "now()")
                 },
                 constraints: table =>
                 {
@@ -223,39 +250,6 @@ namespace CWMS_API.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "job_orders",
-                columns: table => new
-                {
-                    job_id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
-                    driver_id = table.Column<Guid>(type: "uuid", nullable: true),
-                    vehicle_id = table.Column<int>(type: "integer", nullable: true),
-                    job_type = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
-                    status = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true, defaultValueSql: "'Pending'::character varying"),
-                    e_pod_url = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
-                    completed_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    iso_code = table.Column<string>(type: "character varying(11)", maxLength: 11, nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("job_orders_pkey", x => x.job_id);
-                    table.ForeignKey(
-                        name: "job_orders_driver_id_fkey",
-                        column: x => x.driver_id,
-                        principalTable: "users",
-                        principalColumn: "user_id");
-                    table.ForeignKey(
-                        name: "job_orders_iso_code_fkey",
-                        column: x => x.iso_code,
-                        principalTable: "containers",
-                        principalColumn: "iso_code");
-                    table.ForeignKey(
-                        name: "job_orders_vehicle_id_fkey",
-                        column: x => x.vehicle_id,
-                        principalTable: "vehicles",
-                        principalColumn: "vehicle_id");
-                });
-
-            migrationBuilder.CreateTable(
                 name: "block_exceptions",
                 columns: table => new
                 {
@@ -266,6 +260,7 @@ namespace CWMS_API.Migrations
                     to_row = table.Column<int>(type: "integer", nullable: true),
                     from_tier = table.Column<int>(type: "integer", nullable: true),
                     to_tier = table.Column<int>(type: "integer", nullable: true),
+                    weight_limit_override = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: true),
                     type = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true)
                 },
                 constraints: table =>
@@ -278,12 +273,101 @@ namespace CWMS_API.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "job_orders",
+                columns: table => new
+                {
+                    job_id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
+                    driver_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    vehicle_id = table.Column<int>(type: "integer", nullable: true),
+                    yard_id = table.Column<int>(type: "integer", nullable: true),
+                    block_id = table.Column<int>(type: "integer", nullable: true),
+                    job_type = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    status = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true, defaultValueSql: "'Pending'::character varying"),
+                    e_pod_url = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    contract_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    VerificationCode = table.Column<string>(type: "text", nullable: true),
+                    cargo_weight = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: true),
+                    occupied_pos = table.Column<string>(type: "jsonb", nullable: true),
+                    completed_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    create_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false, defaultValueSql: "now()"),
+                    iso_code = table.Column<string>(type: "character varying(11)", maxLength: 11, nullable: false),
+                    is_reefer = table.Column<bool>(type: "boolean", nullable: false, defaultValue: false),
+                    type_id = table.Column<short>(type: "smallint", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("job_orders_pkey", x => x.job_id);
+                    table.ForeignKey(
+                        name: "job_orders_block_id_fkey",
+                        column: x => x.block_id,
+                        principalTable: "blocks",
+                        principalColumn: "block_id");
+                    table.ForeignKey(
+                        name: "job_orders_contract_id_fkey",
+                        column: x => x.contract_id,
+                        principalTable: "contracts",
+                        principalColumn: "contract_id");
+                    table.ForeignKey(
+                        name: "job_orders_driver_id_fkey",
+                        column: x => x.driver_id,
+                        principalTable: "users",
+                        principalColumn: "user_id");
+                    table.ForeignKey(
+                        name: "job_orders_iso_code_fkey",
+                        column: x => x.iso_code,
+                        principalTable: "containers",
+                        principalColumn: "iso_code");
+                    table.ForeignKey(
+                        name: "job_orders_type_id_fkey",
+                        column: x => x.type_id,
+                        principalTable: "cargo_types",
+                        principalColumn: "type_id");
+                    table.ForeignKey(
+                        name: "job_orders_vehicle_id_fkey",
+                        column: x => x.vehicle_id,
+                        principalTable: "vehicles",
+                        principalColumn: "vehicle_id");
+                    table.ForeignKey(
+                        name: "job_orders_yard_id_fkey",
+                        column: x => x.yard_id,
+                        principalTable: "yards",
+                        principalColumn: "yard_id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "invoice_lines",
+                columns: table => new
+                {
+                    line_id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
+                    invoice_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    ledger_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    iso_code = table.Column<string>(type: "character varying(11)", maxLength: 11, nullable: false),
+                    charge_type = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: false),
+                    description = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                    quantity = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
+                    unit_price = table.Column<decimal>(type: "numeric(15,2)", precision: 15, scale: 2, nullable: false),
+                    total_price = table.Column<decimal>(type: "numeric(15,2)", precision: 15, scale: 2, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("invoice_lines_pkey", x => x.line_id);
+                    table.ForeignKey(
+                        name: "invoice_lines_invoice_id_fkey",
+                        column: x => x.invoice_id,
+                        principalTable: "invoices",
+                        principalColumn: "invoice_id");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "inventory_ledger",
                 columns: table => new
                 {
                     ledger_id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
                     block_id = table.Column<int>(type: "integer", nullable: false),
+                    yard_id = table.Column<int>(type: "integer", nullable: true),
+                    is_reefer = table.Column<bool>(type: "boolean", nullable: false, defaultValue: false),
                     type_id = table.Column<short>(type: "smallint", nullable: true),
+                    job_id = table.Column<Guid>(type: "uuid", nullable: true),
                     gate_in_time = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     gate_out_time = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -312,34 +396,20 @@ namespace CWMS_API.Migrations
                         principalTable: "containers",
                         principalColumn: "iso_code");
                     table.ForeignKey(
+                        name: "inventory_ledger_job_id_fkey",
+                        column: x => x.job_id,
+                        principalTable: "job_orders",
+                        principalColumn: "job_id");
+                    table.ForeignKey(
                         name: "inventory_ledger_type_id_fkey",
                         column: x => x.type_id,
                         principalTable: "cargo_types",
                         principalColumn: "type_id");
-                });
-
-            migrationBuilder.CreateTable(
-                name: "invoice_lines",
-                columns: table => new
-                {
-                    line_id = table.Column<Guid>(type: "uuid", nullable: false, defaultValueSql: "gen_random_uuid()"),
-                    invoice_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    ledger_id = table.Column<Guid>(type: "uuid", nullable: true),
-                    iso_code = table.Column<string>(type: "character varying(11)", maxLength: 11, nullable: false),
-                    charge_type = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: false),
-                    description = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
-                    quantity = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
-                    unit_price = table.Column<decimal>(type: "numeric(15,2)", precision: 15, scale: 2, nullable: false),
-                    total_price = table.Column<decimal>(type: "numeric(15,2)", precision: 15, scale: 2, nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("invoice_lines_pkey", x => x.line_id);
                     table.ForeignKey(
-                        name: "invoice_lines_invoice_id_fkey",
-                        column: x => x.invoice_id,
-                        principalTable: "invoices",
-                        principalColumn: "invoice_id");
+                        name: "inventory_ledger_yard_id_fkey",
+                        column: x => x.yard_id,
+                        principalTable: "yards",
+                        principalColumn: "yard_id");
                 });
 
             migrationBuilder.CreateIndex(
@@ -385,9 +455,19 @@ namespace CWMS_API.Migrations
                 column: "iso_code");
 
             migrationBuilder.CreateIndex(
+                name: "IX_inventory_ledger_job_id",
+                table: "inventory_ledger",
+                column: "job_id");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_inventory_ledger_type_id",
                 table: "inventory_ledger",
                 column: "type_id");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_inventory_ledger_yard_id",
+                table: "inventory_ledger",
+                column: "yard_id");
 
             migrationBuilder.CreateIndex(
                 name: "IX_invoice_lines_invoice_id",
@@ -411,6 +491,21 @@ namespace CWMS_API.Migrations
                 column: "customer_id");
 
             migrationBuilder.CreateIndex(
+                name: "IX_iot_devices_container_iso_code",
+                table: "iot_devices",
+                column: "container_iso_code");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_job_orders_block_id",
+                table: "job_orders",
+                column: "block_id");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_job_orders_contract_id",
+                table: "job_orders",
+                column: "contract_id");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_job_orders_driver_id",
                 table: "job_orders",
                 column: "driver_id");
@@ -421,9 +516,19 @@ namespace CWMS_API.Migrations
                 column: "iso_code");
 
             migrationBuilder.CreateIndex(
+                name: "IX_job_orders_type_id",
+                table: "job_orders",
+                column: "type_id");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_job_orders_vehicle_id",
                 table: "job_orders",
                 column: "vehicle_id");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_job_orders_yard_id",
+                table: "job_orders",
+                column: "yard_id");
 
             migrationBuilder.CreateIndex(
                 name: "roles_role_name_key",
@@ -452,6 +557,50 @@ namespace CWMS_API.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "block_exceptions");
+
+            migrationBuilder.DropTable(
+                name: "inventory_ledger");
+
+            migrationBuilder.DropTable(
+                name: "invoice_lines");
+
+            migrationBuilder.DropTable(
+                name: "iot_devices");
+
+            migrationBuilder.DropTable(
+                name: "job_orders");
+
+            migrationBuilder.DropTable(
+                name: "invoices");
+
+            migrationBuilder.DropTable(
+                name: "blocks");
+
+            migrationBuilder.DropTable(
+                name: "users");
+
+            migrationBuilder.DropTable(
+                name: "containers");
+
+            migrationBuilder.DropTable(
+                name: "cargo_types");
+
+            migrationBuilder.DropTable(
+                name: "vehicles");
+
+            migrationBuilder.DropTable(
+                name: "contracts");
+
+            migrationBuilder.DropTable(
+                name: "yards");
+
+            migrationBuilder.DropTable(
+                name: "roles");
+
+            migrationBuilder.DropTable(
+                name: "customers");
         }
     }
 }

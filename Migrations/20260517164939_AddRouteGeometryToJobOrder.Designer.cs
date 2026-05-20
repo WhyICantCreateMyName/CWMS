@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CWMS_API.Migrations
 {
     [DbContext(typeof(DBContext))]
-    [Migration("20260416221144_StandardizeCreateAt")]
-    partial class StandardizeCreateAt
+    [Migration("20260517164939_AddRouteGeometryToJobOrder")]
+    partial class AddRouteGeometryToJobOrder
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -41,15 +41,20 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("block_name");
 
-                    b.Property<int?>("MaxBays")
+                    b.Property<decimal>("DefaultStackWeightLimit")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("default_stack_weight_limit");
+
+                    b.Property<int>("MaxBays")
                         .HasColumnType("integer")
                         .HasColumnName("max_bays");
 
-                    b.Property<int?>("MaxRows")
+                    b.Property<int>("MaxRows")
                         .HasColumnType("integer")
                         .HasColumnName("max_rows");
 
-                    b.Property<int?>("MaxTiers")
+                    b.Property<int>("MaxTiers")
                         .HasColumnType("integer")
                         .HasColumnName("max_tiers");
 
@@ -57,8 +62,10 @@ namespace CWMS_API.Migrations
                         .HasColumnType("integer[]")
                         .HasColumnName("position");
 
-                    b.Property<decimal?>("PreferredSizeTeu")
-                        .HasColumnType("numeric");
+                    b.Property<decimal>("PreferredSizeTeu")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("preferred_size_teu");
 
                     b.Property<string>("Status")
                         .ValueGeneratedOnAdd()
@@ -66,11 +73,6 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status")
                         .HasDefaultValueSql("'Active'::character varying");
-
-                    b.Property<decimal>("WeightLimit")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("numeric(10,2)")
-                        .HasColumnName("weight_limit");
 
                     b.Property<int>("YardId")
                         .HasColumnType("integer")
@@ -119,6 +121,11 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("type");
 
+                    b.Property<decimal?>("WeightLimitOverride")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("weight_limit_override");
+
                     b.HasIndex("BlockId");
 
                     b.ToTable("block_exceptions", (string)null);
@@ -138,6 +145,26 @@ namespace CWMS_API.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("create_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<decimal?>("MaxHumidity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("max_humidity");
+
+                    b.Property<decimal?>("MaxTemperature")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("max_temperature");
+
+                    b.Property<decimal?>("MinHumidity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("min_humidity");
+
+                    b.Property<decimal?>("MinTemperature")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("min_temperature");
 
                     b.Property<string>("Status")
                         .ValueGeneratedOnAdd()
@@ -380,11 +407,21 @@ namespace CWMS_API.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("gate_out_time");
 
+                    b.Property<bool>("IsReefer")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_reefer");
+
                     b.Property<string>("IsoCode")
                         .IsRequired()
                         .HasMaxLength(11)
                         .HasColumnType("character varying(11)")
                         .HasColumnName("iso_code");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
 
                     b.Property<string>("OccupiedPos")
                         .HasColumnType("jsonb")
@@ -400,6 +437,10 @@ namespace CWMS_API.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("type_id");
 
+                    b.Property<int?>("YardId")
+                        .HasColumnType("integer")
+                        .HasColumnName("yard_id");
+
                     b.HasKey("LedgerId")
                         .HasName("inventory_ledger_pkey");
 
@@ -409,7 +450,11 @@ namespace CWMS_API.Migrations
 
                     b.HasIndex("IsoCode");
 
+                    b.HasIndex("JobId");
+
                     b.HasIndex("TypeId");
+
+                    b.HasIndex("YardId");
 
                     b.ToTable("inventory_ledger", (string)null);
                 });
@@ -563,6 +608,41 @@ namespace CWMS_API.Migrations
                     b.ToTable("invoice_lines", (string)null);
                 });
 
+            modelBuilder.Entity("CWMS_API.Models.IotDevice", b =>
+                {
+                    b.Property<string>("MacAddress")
+                        .HasColumnType("text")
+                        .HasColumnName("mac_address");
+
+                    b.Property<string>("ContainerIsoCode")
+                        .HasColumnType("character varying(11)")
+                        .HasColumnName("container_iso_code");
+
+                    b.Property<string>("DeviceName")
+                        .HasColumnType("text")
+                        .HasColumnName("device_name");
+
+                    b.Property<DateTime?>("LastSeen")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen")
+                        .HasDefaultValueSql("timezone('utc', now())");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("AVAILABLE")
+                        .HasColumnName("status");
+
+                    b.HasKey("MacAddress")
+                        .HasName("iot_devices_pkey");
+
+                    b.HasIndex("ContainerIsoCode");
+
+                    b.ToTable("iot_devices", (string)null);
+                });
+
             modelBuilder.Entity("CWMS_API.Models.JobOrder", b =>
                 {
                     b.Property<Guid>("JobId")
@@ -571,9 +651,22 @@ namespace CWMS_API.Migrations
                         .HasColumnName("job_id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<int?>("BlockId")
+                        .HasColumnType("integer")
+                        .HasColumnName("block_id");
+
+                    b.Property<decimal?>("CargoWeight")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("cargo_weight");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
+
+                    b.Property<Guid?>("ContractId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contract_id");
 
                     b.Property<DateTime>("CreateAt")
                         .ValueGeneratedOnAdd()
@@ -590,6 +683,27 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("e_pod_url");
 
+                    b.Property<decimal?>("EndLat")
+                        .HasPrecision(10, 8)
+                        .HasColumnType("numeric(10,8)")
+                        .HasColumnName("end_lat");
+
+                    b.Property<decimal?>("EndLng")
+                        .HasPrecision(11, 8)
+                        .HasColumnType("numeric(11,8)")
+                        .HasColumnName("end_lng");
+
+                    b.Property<string>("EndName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("end_name");
+
+                    b.Property<bool>("IsReefer")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_reefer");
+
                     b.Property<string>("IsoCode")
                         .IsRequired()
                         .HasMaxLength(11)
@@ -602,6 +716,33 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("job_type");
 
+                    b.Property<string>("OccupiedPos")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("occupied_pos");
+
+                    b.Property<string>("RouteGeometry")
+                        .HasColumnType("text")
+                        .HasColumnName("route_geometry");
+
+                    b.Property<string>("SealNo")
+                        .HasColumnType("text")
+                        .HasColumnName("seal_no");
+
+                    b.Property<decimal?>("StartLat")
+                        .HasPrecision(10, 8)
+                        .HasColumnType("numeric(10,8)")
+                        .HasColumnName("start_lat");
+
+                    b.Property<decimal?>("StartLng")
+                        .HasPrecision(11, 8)
+                        .HasColumnType("numeric(11,8)")
+                        .HasColumnName("start_lng");
+
+                    b.Property<string>("StartName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("start_name");
+
                     b.Property<string>("Status")
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(30)
@@ -609,18 +750,38 @@ namespace CWMS_API.Migrations
                         .HasColumnName("status")
                         .HasDefaultValueSql("'Pending'::character varying");
 
+                    b.Property<short?>("TypeId")
+                        .HasColumnType("smallint")
+                        .HasColumnName("type_id");
+
                     b.Property<int?>("VehicleId")
                         .HasColumnType("integer")
                         .HasColumnName("vehicle_id");
 
+                    b.Property<string>("VerificationCode")
+                        .HasColumnType("text")
+                        .HasColumnName("verification_code");
+
+                    b.Property<int?>("YardId")
+                        .HasColumnType("integer")
+                        .HasColumnName("yard_id");
+
                     b.HasKey("JobId")
                         .HasName("job_orders_pkey");
+
+                    b.HasIndex("BlockId");
+
+                    b.HasIndex("ContractId");
 
                     b.HasIndex("DriverId");
 
                     b.HasIndex("IsoCode");
 
+                    b.HasIndex("TypeId");
+
                     b.HasIndex("VehicleId");
+
+                    b.HasIndex("YardId");
 
                     b.ToTable("job_orders", (string)null);
                 });
@@ -787,6 +948,16 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("address");
 
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(10, 8)
+                        .HasColumnType("numeric(10,8)")
+                        .HasColumnName("latitude");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(11, 8)
+                        .HasColumnType("numeric(11,8)")
+                        .HasColumnName("longitude");
+
                     b.Property<string>("Relative2dMapUrl")
                         .HasColumnType("character varying")
                         .HasColumnName("relative_2d_map_url");
@@ -863,10 +1034,20 @@ namespace CWMS_API.Migrations
                         .IsRequired()
                         .HasConstraintName("inventory_ledger_iso_code_fkey");
 
+                    b.HasOne("CWMS_API.Models.JobOrder", "Job")
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .HasConstraintName("inventory_ledger_job_id_fkey");
+
                     b.HasOne("CWMS_API.Models.CargoType", "Type")
                         .WithMany("InventoryLedgers")
                         .HasForeignKey("TypeId")
                         .HasConstraintName("inventory_ledger_type_id_fkey");
+
+                    b.HasOne("CWMS_API.Models.Yard", "Yard")
+                        .WithMany()
+                        .HasForeignKey("YardId")
+                        .HasConstraintName("inventory_ledger_yard_id_fkey");
 
                     b.Navigation("Block");
 
@@ -874,7 +1055,11 @@ namespace CWMS_API.Migrations
 
                     b.Navigation("IsoCodeNavigation");
 
+                    b.Navigation("Job");
+
                     b.Navigation("Type");
+
+                    b.Navigation("Yard");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Invoice", b =>
@@ -907,8 +1092,28 @@ namespace CWMS_API.Migrations
                     b.Navigation("Invoice");
                 });
 
+            modelBuilder.Entity("CWMS_API.Models.IotDevice", b =>
+                {
+                    b.HasOne("CWMS_API.Models.Container", "Container")
+                        .WithMany()
+                        .HasForeignKey("ContainerIsoCode")
+                        .HasConstraintName("fk_iot_devices_container");
+
+                    b.Navigation("Container");
+                });
+
             modelBuilder.Entity("CWMS_API.Models.JobOrder", b =>
                 {
+                    b.HasOne("CWMS_API.Models.Block", "Block")
+                        .WithMany()
+                        .HasForeignKey("BlockId")
+                        .HasConstraintName("job_orders_block_id_fkey");
+
+                    b.HasOne("CWMS_API.Models.Contract", "Contract")
+                        .WithMany()
+                        .HasForeignKey("ContractId")
+                        .HasConstraintName("job_orders_contract_id_fkey");
+
                     b.HasOne("CWMS_API.Models.User", "Driver")
                         .WithMany("JobOrders")
                         .HasForeignKey("DriverId")
@@ -920,16 +1125,34 @@ namespace CWMS_API.Migrations
                         .IsRequired()
                         .HasConstraintName("job_orders_iso_code_fkey");
 
+                    b.HasOne("CWMS_API.Models.CargoType", "Type")
+                        .WithMany("JobOrders")
+                        .HasForeignKey("TypeId")
+                        .HasConstraintName("job_orders_type_id_fkey");
+
                     b.HasOne("CWMS_API.Models.Vehicle", "Vehicle")
                         .WithMany("JobOrders")
                         .HasForeignKey("VehicleId")
                         .HasConstraintName("job_orders_vehicle_id_fkey");
 
+                    b.HasOne("CWMS_API.Models.Yard", "Yard")
+                        .WithMany()
+                        .HasForeignKey("YardId")
+                        .HasConstraintName("job_orders_yard_id_fkey");
+
+                    b.Navigation("Block");
+
+                    b.Navigation("Contract");
+
                     b.Navigation("Driver");
 
                     b.Navigation("IsoCodeNavigation");
 
+                    b.Navigation("Type");
+
                     b.Navigation("Vehicle");
+
+                    b.Navigation("Yard");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.User", b =>
@@ -951,6 +1174,8 @@ namespace CWMS_API.Migrations
             modelBuilder.Entity("CWMS_API.Models.CargoType", b =>
                 {
                     b.Navigation("InventoryLedgers");
+
+                    b.Navigation("JobOrders");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Container", b =>

@@ -52,11 +52,21 @@ namespace CWMS_API.Services
                 {
                     Token = deviceToken,
                     Data = data,
-                    // Note: We intentionally omit the 'Notification' property 
-                    // to send a Data-only message for Notifee handle on mobile.
+                    // Notification payload để Android hiển thị khi app bị kill
+                    Notification = new Notification()
+                    {
+                        Title = data.TryGetValue("title", out var title) ? title : "Driver App",
+                        Body = data.TryGetValue("message", out var body) ? body : "Bạn có thông báo mới.",
+                    },
                     Android = new AndroidConfig
                     {
                         Priority = Priority.High,
+                        // Chỉ định channel đã tạo trên client
+                        Notification = new AndroidNotification
+                        {
+                            ChannelId = "critical-alerts",
+                            Sound = "default",
+                        }
                     }
                 };
 

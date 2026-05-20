@@ -4,6 +4,7 @@ using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using CWMS_API.Services;
 
 namespace CWMS_API.Controllers
 {
@@ -27,13 +28,11 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class VehiclesController : ControllerBase
     {
-        private readonly DBContext _context;
-        private readonly int _maxLimit;
+        private readonly Vehicles _vehiclesService;
 
-        public VehiclesController(DBContext context, IConfiguration config)
+        public VehiclesController(Vehicles vehiclesService)
         {
-            _context = context;
-            _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
+            _vehiclesService = vehiclesService;
         }
 
         [HttpGet]
@@ -43,28 +42,7 @@ namespace CWMS_API.Controllers
             [FromQuery] string? keyword = null,
             [FromQuery] string? status = null)
         {
-            if (page < 1) page = 1;
-            if (limit < 1) limit = 10;
-            if (limit > _maxLimit) limit = _maxLimit;
-
-            var query = _context.Vehicles.AsQueryable();
-
-            if (!string.IsNullOrEmpty(keyword))
-            {
-                query = query.Where(v => v.LicensePlate.Contains(keyword) || v.VehicleType.Contains(keyword));
-            }
-
-            if (!string.IsNullOrEmpty(status))
-            {
-                query = query.Where(v => v.Status == status);
-            }
-
-            var total = await query.CountAsync();
-            var items = await query
-                .OrderByDescending(v => v.CreateAt)
-                .Skip((page - 1) * limit)
-                .Take(limit)
-                .ToListAsync();
+            var (total, items) = await _vehiclesService.GetVehiclesAsync(page, limit, keyword, status);
 
             var formattedItems = items.Select(v => new
             {
@@ -81,9 +59,7 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetVehicleById(int id)
         {
-            var vehicle = await _context.Vehicles.FindAsync(id);
-
-            if (vehicle == null) return NotFound(new { message = "Vehicle not found" });
+            var vehicle = await _vehiclesService.GetVehicleByIdAsync(id);
 
             return Ok(new
             {
@@ -104,18 +80,16 @@ namespace CWMS_API.Controllers
                 {
                     LicensePlate = request.LicensePlate,
                     VehicleType = request.VehicleType,
-                    IsInternal = request.IsInternal,
-                    Status = "Active"
+                    IsInternal = request.IsInternal
                 };
 
-                _context.Vehicles.Add(vehicle);
-                await _context.SaveChangesAsync();
+                var created = await _vehiclesService.CreateVehicleAsync(vehicle);
 
-                return Ok(new { message = "Vehicle created successfully", vehicleId = vehicle.VehicleId });
+                return Ok(new { message = "Thêm mới phương tiện thành công", vehicleId = created.VehicleId });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi thêm mới phương tiện: " + ex.Message);
             }
         }
 
@@ -124,21 +98,21 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var vehicle = await _context.Vehicles.FindAsync(id);
-                if (vehicle == null) return NotFound(new { message = "Vehicle not found" });
+                var vehicle = new Vehicle
+                {
+                    LicensePlate = request.LicensePlate,
+                    VehicleType = request.VehicleType,
+                    IsInternal = request.IsInternal,
+                    Status = request.Status
+                };
 
-                if (request.LicensePlate != null) vehicle.LicensePlate = request.LicensePlate;
-                if (request.VehicleType != null) vehicle.VehicleType = request.VehicleType;
-                if (request.IsInternal.HasValue) vehicle.IsInternal = request.IsInternal.Value;
-                if (request.Status != null) vehicle.Status = request.Status;
+                await _vehiclesService.UpdateVehicleAsync(id, vehicle);
 
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Vehicle updated successfully" });
+                return Ok(new { message = "Cập nhật thông tin phương tiện thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi cập nhật phương tiện: " + ex.Message);
             }
         }
 
@@ -147,24 +121,13 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var vehicle = await _context.Vehicles.FindAsync(id);
-                if (vehicle == null) return NotFound(new { message = "Vehicle not found" });
+                await _vehiclesService.DeleteVehicleAsync(id);
 
-                // Logic sync from sp_delete_vehicle:
-                bool hasJobs = await _context.JobOrders.AnyAsync(j => j.VehicleId == id);
-                if (hasJobs)
-                {
-                    return BadRequest(new { message = "Cannot delete vehicle because it is used in job orders" });
-                }
-
-                vehicle.Status = "Inactive";
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Vehicle deactivated (Inactive) successfully" });
+                return Ok(new { message = "Xóa phương tiện thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi xóa phương tiện: " + ex.Message);
             }
         }
     }

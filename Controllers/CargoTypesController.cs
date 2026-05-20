@@ -4,32 +4,39 @@ using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using CWMS_API.Services;
 
 namespace CWMS_API.Controllers
 {
     public class CreateCargoTypeRequest
     {
-        public string TypeName { get; set; } = string.Empty;
+        public string Type { get; set; } = string.Empty;
+        public decimal? MinTemperature { get; set; }
+        public decimal? MaxTemperature { get; set; }
+        public decimal? MinHumidity { get; set; }
+        public decimal? MaxHumidity { get; set; }
     }
 
     public class UpdateCargoTypeRequest
     {
-        public string? TypeName { get; set; }
+        public string? Type { get; set; }
         public string? Status { get; set; }
+        public decimal? MinTemperature { get; set; }
+        public decimal? MaxTemperature { get; set; }
+        public decimal? MinHumidity { get; set; }
+        public decimal? MaxHumidity { get; set; }
     }
 
     [Route("cargo-type")]
     [ApiController]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Dispatcher")]
     public class CargoTypesController : ControllerBase
     {
-        private readonly DBContext _context;
-        private readonly int _maxLimit;
+        private readonly CargoTypes _cargoTypesService;
 
-        public CargoTypesController(DBContext context, IConfiguration config)
+        public CargoTypesController(CargoTypes cargoTypesService)
         {
-            _context = context;
-            _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
+            _cargoTypesService = cargoTypesService;
         }
 
         [HttpGet]
@@ -39,31 +46,18 @@ namespace CWMS_API.Controllers
             [FromQuery] string? keyword = null,
             [FromQuery] string? status = null)
         {
-            if (page < 1) page = 1;
-            if (limit < 1) limit = 10;
-            if (limit > _maxLimit) limit = _maxLimit;
-
-            var query = _context.CargoTypes.AsQueryable();
-
-            if (!string.IsNullOrEmpty(keyword))
-                query = query.Where(t => t.Type.Contains(keyword));
-
-            if (!string.IsNullOrEmpty(status))
-                query = query.Where(t => t.Status == status);
-
-            var total = await query.CountAsync();
-            var items = await query
-                .OrderBy(t => t.TypeId)
-                .Skip((page - 1) * limit)
-                .Take(limit)
-                .ToListAsync();
+            var (total, items) = await _cargoTypesService.GetCargoTypesAsync(page, limit, keyword, status);
 
             var formattedItems = items.Select(t => new
             {
                 t.TypeId,
                 t.Type,
                 t.Status,
-                t.CreateAt
+                t.CreateAt,
+                t.MinTemperature,
+                t.MaxTemperature,
+                t.MinHumidity,
+                t.MaxHumidity
             });
 
             return Ok(new { total, page, limit, data = formattedItems });
@@ -72,89 +66,91 @@ namespace CWMS_API.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetCargoTypeById(short id)
         {
-            var type = await _context.CargoTypes.FindAsync(id);
-
-            if (type == null) return NotFound(new { message = "Cargo type not found" });
+            var type = await _cargoTypesService.GetCargoTypeByIdAsync(id);
 
             return Ok(new
             {
                 type.TypeId,
-                TypeName = type.Type,
-                type.Status
+                type.Type,
+                type.Status,
+                type.MinTemperature,
+                type.MaxTemperature,
+                type.MinHumidity,
+                type.MaxHumidity
             });
         }
 
         [HttpPost]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> CreateCargoType([FromBody] CreateCargoTypeRequest request)
         {
             try
             {
                 var cargoType = new CargoType
                 {
-                    Type = request.TypeName,
-                    Status = "Active",
-                    CreateAt = DateTime.UtcNow
+                    Type = request.Type,
+                    MinTemperature = request.MinTemperature,
+                    MaxTemperature = request.MaxTemperature,
+                    MinHumidity = request.MinHumidity,
+                    MaxHumidity = request.MaxHumidity
                 };
 
-                _context.CargoTypes.Add(cargoType);
-                await _context.SaveChangesAsync();
+                await _cargoTypesService.CreateCargoTypeAsync(cargoType);
 
-                return Ok(new { message = "Cargo type created successfully" });
+                return Ok(new { message = "Thêm mới loại hàng hóa thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi thêm mới loại hàng hóa: " + ex.Message);
             }
         }
 
         [HttpPut("{id}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> UpdateCargoType(short id, [FromBody] UpdateCargoTypeRequest request)
         {
             try
             {
-                var cargoType = await _context.CargoTypes.FindAsync(id);
-                if (cargoType == null) return NotFound(new { message = "Cargo type not found" });
+                var cargoType = new CargoType
+                {
+                    Type = request.Type,
+                    Status = request.Status,
+                    MinTemperature = request.MinTemperature,
+                    MaxTemperature = request.MaxTemperature,
+                    MinHumidity = request.MinHumidity,
+                    MaxHumidity = request.MaxHumidity
+                };
 
-                if (request.TypeName != null) cargoType.Type = request.TypeName;
-                if (request.Status != null) cargoType.Status = request.Status;
+                await _cargoTypesService.UpdateCargoTypeAsync(id, cargoType);
 
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Cargo type updated successfully" });
+                return Ok(new { message = "Cập nhật thông tin loại hàng hóa thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi cập nhật loại hàng hóa: " + ex.Message);
             }
         }
 
         [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> DeleteCargoType(short id)
         {
             try
             {
-                var cargoType = await _context.CargoTypes.FindAsync(id);
-                if (cargoType == null) return NotFound(new { message = "Cargo type not found" });
+                bool olderThan1Day = await _cargoTypesService.DeleteCargoTypeAsync(id);
 
-                bool inLedger = await _context.InventoryLedgers.AnyAsync(il => il.TypeId == id);
-                bool olderThan1Day = cargoType.CreateAt <= DateTime.UtcNow.AddDays(-1);
-
-                if (inLedger || olderThan1Day)
+                if (olderThan1Day)
                 {
-                    cargoType.Status = "Inactive";
-                    await _context.SaveChangesAsync();
-                    return Ok(new { message = "Cargo type deactivated (Inactive) due to existing references or age > 24h" });
+                    return Ok(new { message = "Loại hàng hóa đã được vô hiệu hóa (tồn tại > 24h)" });
                 }
                 else
                 {
-                    _context.CargoTypes.Remove(cargoType);
-                    await _context.SaveChangesAsync();
-                    return Ok(new { message = "Cargo type deleted permanently (created < 24h and no references)" });
+                    return Ok(new { message = "Xóa loại hàng hóa thành công" });
                 }
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi xóa loại hàng hóa: " + ex.Message);
             }
         }
     }

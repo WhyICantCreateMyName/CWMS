@@ -5,6 +5,7 @@ using CWMS_API.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
+using CWMS_API.Services;
 
 namespace CWMS_API.Controllers
 {
@@ -13,6 +14,8 @@ namespace CWMS_API.Controllers
         public string YardName { get; set; } = string.Empty;
         public IFormFile? _2dMap { get; set; }
         public string? Address { get; set; }
+        public decimal? Latitude { get; set; }
+        public decimal? Longitude { get; set; }
     }
 
     public class UpdateYardRequest
@@ -21,6 +24,8 @@ namespace CWMS_API.Controllers
         public string? Address { get; set; }
         public IFormFile? _2dMap { get; set; }
         public string? Status { get; set; }
+        public decimal? Latitude { get; set; }
+        public decimal? Longitude { get; set; }
     }
 
     [Route("yard")]
@@ -28,41 +33,20 @@ namespace CWMS_API.Controllers
     [Authorize]
     public class YardsController : ControllerBase
     {
-        private readonly DBContext _context;
-        private readonly int _maxLimit;
+        private readonly Yards _yardsService;
 
-        public YardsController(DBContext context, IConfiguration config)
+        public YardsController(Yards yardsService)
         {
-            _context = context;
-            _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
+            _yardsService = yardsService;
         }
 
         [HttpGet]
         [Authorize(Roles = "Admin,Dispatcher")]
         public async Task<IActionResult> GetYards(
             [FromQuery] string? keyword = null,
-            [FromQuery] string? status = null,
-            [FromQuery] int page = 1,
-            [FromQuery] int limit = 10)
+            [FromQuery] string? status = null)
         {
-            var query = _context.Yards.AsQueryable();
-
-            if (!string.IsNullOrEmpty(keyword))
-            {
-                query = query.Where(y => y.YardName.Contains(keyword) || (y.Address != null && y.Address.Contains(keyword)));
-            }
-
-            if (!string.IsNullOrEmpty(status))
-            {
-                query = query.Where(y => y.Status == status);
-            }
-
-            var totalItems = await query.CountAsync();
-            var items = await query
-                .OrderBy(y => y.YardName)
-                .Skip((page - 1) * limit)
-                .Take(limit)
-                .ToListAsync();
+            var (totalItems, items) = await _yardsService.GetYardsAsync(keyword, status);
 
             var formattedItems = items.Select(y => new
             {
@@ -70,31 +54,27 @@ namespace CWMS_API.Controllers
                 y.YardName,
                 y.Address,
                 _2dMapUrl = !String.IsNullOrEmpty(y.Relative2dMapUrl) ? FileHelper.GenerateDownloadLink(Request, "2D Yard Map\\" + y.Relative2dMapUrl) : null,
+                y.Latitude,
+                y.Longitude,
                 y.Status
             });
 
             return Ok(new
             {
                 data = formattedItems,
-                total = totalItems,
-                page = page,
-                limit = limit
+                total = totalItems
             });
         }
-
 
         [HttpGet("{id}")]
         [Authorize(Roles = "Admin,Dispatcher")]
         public async Task<IActionResult> GetYardById(int id)
         {
-            var yard = await _context.Yards.FindAsync(id);
-
-            if (yard == null) return NotFound(new { message = "Yard not found" });
+            var yard = await _yardsService.GetYardByIdAsync(id);
 
             string? _2dMapUrl = null;
             if (!string.IsNullOrEmpty(yard.Relative2dMapUrl))
                 _2dMapUrl = FileHelper.GenerateDownloadLink(Request, "2D Yard Map\\" + yard.Relative2dMapUrl);
-
 
             return Ok(new
             {
@@ -102,6 +82,8 @@ namespace CWMS_API.Controllers
                 yard.YardName,
                 yard.Address,
                 _2dMapUrl = _2dMapUrl,
+                yard.Latitude,
+                yard.Longitude,
                 yard.Status
             });
         }
@@ -112,29 +94,21 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                string? fileName = null;
-
-                if (request._2dMap != null)
-                {
-                    fileName = await FileHelper.SaveFileAsync(request._2dMap, "2D Yard Map", useRandomName: true);
-                }
-
                 var yard = new Yard
                 {
                     YardName = request.YardName,
-                    Relative2dMapUrl = fileName,
                     Address = request.Address ?? "",
-                    Status = "Active"
+                    Latitude = request.Latitude,
+                    Longitude = request.Longitude
                 };
 
-                _context.Yards.Add(yard);
-                await _context.SaveChangesAsync();
+                var created = await _yardsService.CreateYardAsync(yard, request._2dMap);
 
-                return Ok(new { message = "Yard created successfully", yardId = yard.YardId });
+                return Ok(new { message = "Thêm mới bãi thành công", yardId = created.YardId });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi thêm mới bãi: " + ex.Message);
             }
         }
 
@@ -144,26 +118,22 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var yard = await _context.Yards.FindAsync(id);
-                if (yard == null) return NotFound(new { message = "Yard not found" });
-
-                if (request._2dMap != null)
+                var yard = new Yard
                 {
-                    FileHelper.DeleteFileAsync("2D Yard Map", yard.Relative2dMapUrl);
-                    yard.Relative2dMapUrl = await FileHelper.SaveFileAsync(request._2dMap, "2D Yard Map", useRandomName: true);
-                }
+                    YardName = request.YardName,
+                    Address = request.Address,
+                    Status = request.Status,
+                    Latitude = request.Latitude,
+                    Longitude = request.Longitude
+                };
 
-                if (request.YardName != null) yard.YardName = request.YardName;
-                if (request.Address != null) yard.Address = request.Address;
-                if (request.Status != null) yard.Status = request.Status;
+                await _yardsService.UpdateYardAsync(id, yard, request._2dMap);
 
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Yard updated successfully" });
+                return Ok(new { message = "Cập nhật thông tin bãi thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi cập nhật bãi: " + ex.Message);
             }
         }
 
@@ -173,24 +143,13 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var yard = await _context.Yards.FindAsync(id);
-                if (yard == null) return NotFound(new { message = "Yard not found" });
+                await _yardsService.DeleteYardAsync(id);
 
-                // Logic sync from sp_delete_yard:
-                bool hasBlocks = await _context.Blocks.AnyAsync(b => b.YardId == id);
-                if (hasBlocks)
-                {
-                    return BadRequest(new { message = "Cannot delete yard because it contains blocks" });
-                }
-
-                yard.Status = "Inactive";
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Yard deactivated (Inactive) successfully" });
+                return Ok(new { message = "Xóa bãi thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi xóa bãi: " + ex.Message);
             }
         }
     }

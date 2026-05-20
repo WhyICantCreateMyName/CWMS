@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
 using System.Text.Json;
+using CWMS_API.Services;
 
 namespace CWMS_API.Controllers
 {
@@ -55,32 +56,19 @@ namespace CWMS_API.Controllers
     [Authorize(Roles = "Admin,Dispatcher")]
     public class BlocksController : ControllerBase
     {
-        private readonly DBContext _context;
-        private readonly int _maxLimit;
-        private readonly YardPlanningService _planningService;
+        private readonly Blocks _blocksService;
 
-        // private readonly YardPlanningService _planningService;
-
-        public BlocksController(DBContext context, IConfiguration config, YardPlanningService planningService)
+        public BlocksController(Blocks blocksService)
         {
-            _context = context;
-            _planningService = planningService;
-            _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
+            _blocksService = blocksService;
         }
 
-
         [HttpGet]
-        public async Task<IActionResult> GetBlocks(
-            [FromQuery] int yardId)
+        public async Task<IActionResult> GetBlocks([FromQuery] int yardId)
         {
-            var blocks = await _context.Blocks
-                .Where(b => b.YardId == yardId)
-                .ToListAsync();
-
+            var blocks = await _blocksService.GetBlocksAsync(yardId);
             var blockIds = blocks.Select(b => b.BlockId).ToList();
-            var allExceptions = await _context.BlockExceptions
-                .Where(e => blockIds.Contains(e.BlockId))
-                .ToListAsync();
+            var allExceptions = await _blocksService.GetBlockExceptionsAsync(blockIds);
 
             var formattedItems = blocks.Select(b => new
             {
@@ -106,14 +94,8 @@ namespace CWMS_API.Controllers
         [Authorize(Roles = "Admin,Dispatcher")]
         public async Task<IActionResult> GetBlockById(int id)
         {
-            var block = await _context.Blocks.FindAsync(id);
-
-            if (block == null)
-                return NotFound(new { message = "Block not found" });
-
-            var exceptions = await _context.BlockExceptions
-                .Where(e => e.BlockId == id)
-                .ToListAsync();
+            var block = await _blocksService.GetBlockByIdAsync(id);
+            var exceptions = await _blocksService.GetBlockExceptionsForBlockAsync(id);
 
             return Ok(new
             {
@@ -131,6 +113,14 @@ namespace CWMS_API.Controllers
             });
         }
 
+        [HttpGet("{id}/occupancy")]
+        [Authorize(Roles = "Admin,Dispatcher")]
+        public async Task<IActionResult> GetBlockOccupancy(int id)
+        {
+            var occupancy = await _blocksService.GetBlockOccupancyAsync(id);
+            return Ok(occupancy);
+        }
+
         [HttpPost]
         public async Task<IActionResult> CreateBlock([FromBody] CreateBlockRequest request)
         {
@@ -145,37 +135,28 @@ namespace CWMS_API.Controllers
                     MaxRows = request.MaxRows,
                     MaxTiers = request.MaxTiers,
                     Position = request.Position?.ToList(),
-                    PreferredSizeTeu = request.PreferredSizeTeu,
-                    Status = "Active"
+                    PreferredSizeTeu = request.PreferredSizeTeu
                 };
 
-                _context.Blocks.Add(block);
-                await _context.SaveChangesAsync();
-
-                if (request.BlockExceptions != null && request.BlockExceptions.Any())
+                var exceptions = request.BlockExceptions?.Select(e => new BlockException
                 {
-                    var exceptions = request.BlockExceptions.Select(e => new BlockException
-                    {
-                        BlockId = block.BlockId,
-                        FromBay = e.FromBay,
-                        ToBay = e.ToBay,
-                        FromRow = e.FromRow,
-                        ToRow = e.ToRow,
-                        FromTier = e.FromTier,
-                        ToTier = e.ToTier,
-                        WeightLimitOverride = e.WeightLimitOverride,
-                        Type = e.Type
-                    });
+                    FromBay = e.FromBay,
+                    ToBay = e.ToBay,
+                    FromRow = e.FromRow,
+                    ToRow = e.ToRow,
+                    FromTier = e.FromTier,
+                    ToTier = e.ToTier,
+                    WeightLimitOverride = e.WeightLimitOverride,
+                    Type = e.Type
+                }).ToList();
 
-                    _context.BlockExceptions.AddRange(exceptions);
-                    await _context.SaveChangesAsync();
-                }
+                var created = await _blocksService.CreateBlockAsync(block, exceptions);
 
-                return Ok(new { message = "Block created successfully", blockId = block.BlockId });
+                return Ok(new { message = "Thêm mới block thành công", blockId = created.BlockId });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi thêm mới block: " + ex.Message);
             }
         }
 
@@ -184,46 +165,37 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var block = await _context.Blocks.FindAsync(id);
-                if (block == null) return NotFound(new { message = "Block not found" });
-
-                if (request.BlockName != null) block.BlockName = request.BlockName;
-                if (request.DefaultStackWeightLimit.HasValue) block.DefaultStackWeightLimit = request.DefaultStackWeightLimit.Value;
-                if (request.MaxBays > 0) block.MaxBays = request.MaxBays;
-                if (request.MaxRows > 0) block.MaxRows = request.MaxRows;
-                if (request.MaxTiers > 0) block.MaxTiers = request.MaxTiers;
-                if (request.Position != null) block.Position = request.Position.ToList();
-                block.PreferredSizeTeu = request.PreferredSizeTeu;
-                if (request.Status != null) block.Status = request.Status;
-
-                if (request.BlockExceptions != null)
+                var block = new Block
                 {
-                    var oldExceptions = await _context.BlockExceptions.Where(e => e.BlockId == id).ToListAsync();
-                    _context.BlockExceptions.RemoveRange(oldExceptions);
+                    BlockName = request.BlockName,
+                    DefaultStackWeightLimit = request.DefaultStackWeightLimit ?? 0,
+                    MaxBays = request.MaxBays,
+                    MaxRows = request.MaxRows,
+                    MaxTiers = request.MaxTiers,
+                    Position = request.Position?.ToList(),
+                    PreferredSizeTeu = request.PreferredSizeTeu,
+                    Status = request.Status
+                };
 
-                    var newExceptions = request.BlockExceptions.Select(e => new BlockException
-                    {
-                        BlockId = id,
-                        FromBay = e.FromBay,
-                        ToBay = e.ToBay,
-                        FromRow = e.FromRow,
-                        ToRow = e.ToRow,
-                        FromTier = e.FromTier,
-                        ToTier = e.ToTier,
-                        WeightLimitOverride = e.WeightLimitOverride,
-                        Type = e.Type
-                    });
+                var exceptions = request.BlockExceptions?.Select(e => new BlockException
+                {
+                    FromBay = e.FromBay,
+                    ToBay = e.ToBay,
+                    FromRow = e.FromRow,
+                    ToRow = e.ToRow,
+                    FromTier = e.FromTier,
+                    ToTier = e.ToTier,
+                    WeightLimitOverride = e.WeightLimitOverride,
+                    Type = e.Type
+                }).ToList();
 
-                    _context.BlockExceptions.AddRange(newExceptions);
-                }
+                await _blocksService.UpdateBlockAsync(id, block, exceptions);
 
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Block updated successfully" });
+                return Ok(new { message = "Cập nhật thông tin block thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi cập nhật block: " + ex.Message);
             }
         }
 
@@ -232,17 +204,13 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                var block = await _context.Blocks.FindAsync(id);
-                if (block == null) return NotFound(new { message = "Block not found" });
+                await _blocksService.DeleteBlockAsync(id);
 
-                block.Status = "Deactivated";
-                await _context.SaveChangesAsync();
-
-                return Ok(new { message = "Block deactivated successfully" });
+                return Ok(new { message = "Xóa block thành công" });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                throw new AppException("Lỗi khi xóa block: " + ex.Message);
             }
         }
 
@@ -251,64 +219,14 @@ namespace CWMS_API.Controllers
         {
             try
             {
-                using var connection = _context.Database.GetDbConnection();
-                var rawItems = await connection.QueryAsync<BlockOccupancyRaw>(
-                    "SELECT * FROM fn_get_blocks_occupancy(@p_yard_id)",
-                    new { p_yard_id = yardId }
-                );
-
-                var result = rawItems.Select(raw =>
-                {
-                    var disabledZones = string.IsNullOrEmpty(raw.DisabledExceptions) || raw.DisabledExceptions == "[]"
-                        ? Array.Empty<DisabledZone>()
-                        : JsonSerializer.Deserialize<DisabledZone[]>(raw.DisabledExceptions,
-                            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                          ?? Array.Empty<DisabledZone>();
-
-                    var disabledSlots = disabledZones.Sum(z => (long)z.SlotCount);
-                    long totalSlots = (long)raw.MaxBays * raw.MaxRows * raw.MaxTiers;
-                    long availableSlots = Math.Max(totalSlots - disabledSlots, 0);
-                    long capacityTeu = availableSlots;
-
-                    var containerCounts = string.IsNullOrEmpty(raw.ContainerCounts) || raw.ContainerCounts == "[]"
-                        ? Array.Empty<ContainerCountBySize>()
-                        : JsonSerializer.Deserialize<ContainerCountBySize[]>(raw.ContainerCounts,
-                            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                          ?? Array.Empty<ContainerCountBySize>();
-
-                    long occupiedTeu = containerCounts.Sum(c =>
-                        c.Count * GetTeuFactor(c.SizeType)
-                    );
-
-                    var occupancyRate = capacityTeu > 0
-                        ? Math.Round((decimal)occupiedTeu / capacityTeu * 100, 2)
-                        : 0m;
-
-                    return new BlockOccupancy
-                    {
-                        BlockId = raw.BlockId,
-                        BlockName = raw.BlockName,
-                        YardId = raw.YardId,
-                        Status = raw.Status,
-                        MaxBays = raw.MaxBays,
-                        MaxRows = raw.MaxRows,
-                        MaxTiers = raw.MaxTiers,
-                        TotalSlots = availableSlots,
-                        CapacityTeu = capacityTeu,
-                        OccupiedTeu = occupiedTeu,
-                        OccupancyRate = occupancyRate,
-                        ContainerCounts = containerCounts.ToList(),
-                    };
-                });
-
-                return Ok(result);
+                var statistics = await _blocksService.GetBlockStatisticsAsync(yardId);
+                return Ok(statistics);
             }
             catch (PostgresException ex)
             {
-                return BadRequest(new { message = ex.MessageText });
+                throw new AppException("Lỗi lấy thống kê: " + ex.MessageText);
             }
         }
-
 
         [HttpGet("suggest-slot")]
         [Authorize]
@@ -316,26 +234,15 @@ namespace CWMS_API.Controllers
             [FromQuery] string isoCode,
             [FromQuery] string jobType,
             [FromQuery] int yardId,
-            [FromQuery] decimal cargoWeight = 0)
+            [FromQuery] decimal cargoWeight = 0,
+            [FromQuery] bool isReefer = false)
         {
-            var result = await _planningService.GetOptimalSlot(isoCode, cargoWeight, yardId);
+            var result = await _blocksService.SuggestSlotAsync(isoCode, cargoWeight, yardId, isReefer);
             if (result == null)
             {
-                return BadRequest(new { message = "Không tìm thấy vị trí tối ưu cho container này với các quy tắc hiện tại." });
+                throw new AppException("Không tìm thấy vị trí tối ưu cho container này với các quy tắc hiện tại.", System.Net.HttpStatusCode.BadRequest);
             }
             return Ok(result);
-        }
-
-        /// <summary>
-        /// Quy đổi size_type sang hệ số TEU.
-        /// Theo chuẩn ISO 6346: ký tự đầu tiên của size_type cho biết chiều dài.
-        ///   '2x' → 20ft → 1 TEU
-        ///   '4x', 'Lx', 'Mx', 'Nx' → 40/45/48/54ft → 2 TEU  (tạm thời coi đều là 2 TEU)
-        /// </summary>
-        private static int GetTeuFactor(string sizeType)
-        {
-            if (string.IsNullOrWhiteSpace(sizeType)) return 1;
-            return char.ToUpperInvariant(sizeType[0]) == '2' ? 1 : 2;
         }
     }
 }
