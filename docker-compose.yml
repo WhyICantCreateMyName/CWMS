@@ -1,0 +1,10 @@
+services:
+  osrm:
+    image: osrm/osrm-backend
+    container_name: osrm-server
+    restart: always
+    ports:
+      - "8733:5000"
+    volumes:
+      - ".:/data"
+    command: osrm-routed --algorithm mld /data/vietnam-260512.osrm

@@ -1,0 +1,4 @@
+# Ignore OSRM Map Data
+*.osm.pbf
+*.osrm
+*.osrm.*
