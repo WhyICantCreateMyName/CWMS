@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "211068846543",
+    "project_id": "cwms-ebaa5",
+    "storage_bucket": "cwms-ebaa5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:211068846543:android:5f5ec513bb30c3ae2a92ba",
+        "android_client_info": {
+          "package_name": "com.driverapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "YOUR_FIREBASE_ANDROID_API_KEY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
