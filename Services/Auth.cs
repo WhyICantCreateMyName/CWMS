@@ -27,6 +27,7 @@ namespace CWMS_API.Services
         {
             var user = await _context.Users
                 .Include(u => u.Role)
+                .Include(u => u.DriverProfile)
                 .FirstOrDefaultAsync(u => u.UserId == userId);
 
             if (user == null)
@@ -41,6 +42,7 @@ namespace CWMS_API.Services
         {
             var user = await _context.Users
                 .Include(u => u.Role)
+                .Include(u => u.DriverProfile)
                 .FirstOrDefaultAsync(u => u.Username == username);
 
             if (user == null || !BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
@@ -113,6 +115,63 @@ namespace CWMS_API.Services
             );
 
             return new JwtSecurityTokenHandler().WriteToken(token);
+        }
+
+        public string GenerateJoborderJWT(string verificationCode)
+        {
+            var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
+            var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
+
+            var claims = new[]
+            {
+                new Claim("verification_code", verificationCode)
+            };
+
+            var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(
+                issuer: _config["Jwt:Issuer"],
+                audience: _config["Jwt:Audience"],
+                claims: claims,
+                expires: DateTime.UtcNow.AddDays(7), // Link stays valid for 7 days
+                signingCredentials: credentials);
+
+            return new JwtSecurityTokenHandler().WriteToken(token);
+        }
+
+        public string ValidateAndGetJoborderJWT(string token)
+        {
+            try
+            {
+                var tokenHandler = new JwtSecurityTokenHandler();
+                var key = System.Text.Encoding.UTF8.GetBytes(_config["Jwt:Key"]!);
+
+                tokenHandler.ValidateToken(token, new TokenValidationParameters
+                {
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new SymmetricSecurityKey(key),
+                    ValidateIssuer = true,
+                    ValidIssuer = _config["Jwt:Issuer"],
+                    ValidateAudience = true,
+                    ValidAudience = _config["Jwt:Audience"],
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.Zero
+                }, out SecurityToken validatedToken);
+
+                var jwtToken = (JwtSecurityToken)validatedToken;
+                var verificationCodeClaim = jwtToken.Claims.FirstOrDefault(x => x.Type == "verification_code");
+
+                if (verificationCodeClaim == null)
+                    throw new AppException("Token không chứa thông tin xác thực.", System.Net.HttpStatusCode.BadRequest);
+
+                return verificationCodeClaim.Value;
+            }
+            catch (SecurityTokenExpiredException)
+            {
+                throw new AppException("Đường link ủy quyền đã hết hạn sử dụng.", System.Net.HttpStatusCode.Gone);
+            }
+            catch (Exception)
+            {
+                throw new AppException("Đường link ủy quyền không hợp lệ hoặc đã bị thay đổi.", System.Net.HttpStatusCode.BadRequest);
+            }
         }
     }
 }

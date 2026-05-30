@@ -9,17 +9,21 @@ using Microsoft.AspNetCore.SignalR;
 using CWMS_API.Models;
 using CWMS_API.Utils;
 using CWMS_API.Hubs;
+using CWMS_API.Services;
 
 namespace CWMS_API.Services
 {
     public class JobOrders
     {
         private readonly DBContext _context;
+        private readonly IConfiguration _config;
         private readonly NotificationService _notificationService;
         private readonly EmailService _emailService;
         private readonly IHubContext<DriverHub> _hubContext;
         private readonly YardPlanningService _yardPlanningService;
         private readonly int _maxLimit;
+        private readonly string _portalBaseUrl;
+        private readonly Auth _authService;
 
         public JobOrders(
             DBContext context,
@@ -27,14 +31,18 @@ namespace CWMS_API.Services
             NotificationService notificationService,
             EmailService emailService,
             IHubContext<DriverHub> _driverHub,
-            YardPlanningService yardPlanningService)
+            YardPlanningService yardPlanningService,
+            Auth authService)
         {
             _context = context;
+            _config = config;
             _notificationService = notificationService;
             _emailService = emailService;
             _hubContext = _driverHub;
             _yardPlanningService = yardPlanningService;
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
+            _portalBaseUrl = config["Portal:BaseUrl"] ?? "https://portal.thanhcanghaiphong.online";
+            _authService = authService;
         }
 
         private async Task TriggerNotification(Guid? driverId, JobOrder job)
@@ -91,9 +99,12 @@ namespace CWMS_API.Services
             var query = _context.JobOrders
                 .Include(j => j.IsoCodeNavigation)
                 .Include(j => j.Driver)
-                .Include(j => j.Vehicle)
+                    .ThenInclude(d => d!.User)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.Vehicle)
                 .Include(j => j.Contract)
                 .Include(j => j.Block)
+                .Include(j => j.JobProgresses)
                 .AsQueryable();
 
             if (!string.IsNullOrEmpty(isoCode))
@@ -109,7 +120,7 @@ namespace CWMS_API.Services
             if (!string.IsNullOrEmpty(status))
             {
                 var statuses = status.Split(',').Select(s => s.Trim().ToUpper()).ToList();
-                query = query.Where(j => statuses.Contains(j.Status ?? ""));
+                query = query.Where(j => statuses.Contains(j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING"));
             }
 
             if (blockId.HasValue)
@@ -132,9 +143,12 @@ namespace CWMS_API.Services
             var jobOrder = await _context.JobOrders
                 .Include(j => j.IsoCodeNavigation)
                 .Include(j => j.Driver)
-                .Include(j => j.Vehicle)
+                    .ThenInclude(d => d!.User)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.Vehicle)
                 .Include(j => j.Contract)
                 .Include(j => j.Block)
+                .Include(j => j.JobProgresses)
                 .FirstOrDefaultAsync(j => j.JobId == id);
 
             if (jobOrder == null)
@@ -158,8 +172,7 @@ namespace CWMS_API.Services
                         SizeType = sizeType ?? "20G1",
                         MaxPayload = maxPayload ?? 30480,
                         TareWeight = tareWeight ?? 2250,
-                        Status = "Available",
-                        State = "Stacking"
+                        Status = "Active"
                     };
                     _context.Containers.Add(container);
                 }
@@ -169,14 +182,9 @@ namespace CWMS_API.Services
                 }
             }
 
-            if (jobOrder.DriverId.HasValue && !await _context.Users.AnyAsync(u => u.UserId == jobOrder.DriverId))
+            if (jobOrder.DriverId.HasValue && !await _context.Drivers.AnyAsync(d => d.DriverId == jobOrder.DriverId))
             {
                 throw new AppException("Không tìm thấy tài xế.", System.Net.HttpStatusCode.NotFound);
-            }
-
-            if (jobOrder.VehicleId.HasValue && !await _context.Vehicles.AnyAsync(v => v.VehicleId == jobOrder.VehicleId))
-            {
-                throw new AppException("Không tìm thấy phương tiện.", System.Net.HttpStatusCode.NotFound);
             }
 
             string? verificationCode = null;
@@ -192,6 +200,15 @@ namespace CWMS_API.Services
             _context.JobOrders.Add(jobOrder);
             await _context.SaveChangesAsync();
 
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = jobOrder.JobId,
+                Status = JobOrderStatus.PENDING,
+                CompletedAt = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
+
             if (jobOrder.DriverId.HasValue)
             {
                 await TriggerNotification(jobOrder.DriverId, jobOrder);
@@ -201,7 +218,10 @@ namespace CWMS_API.Services
                 var contract = await _context.Contracts.Include(c => c.Customer).FirstOrDefaultAsync(c => c.ContractId == jobOrder.ContractId);
                 if (contract != null && contract.Customer != null && !string.IsNullOrEmpty(contract.Customer.Email))
                 {
-                    _ = _emailService.SendVerificationCodeEmailAsync(contract.Customer.Email, contract.Customer.CompanyName, verificationCode, jobOrder.IsoCode);
+                    // Generate JWT token containing verificationCode
+                    var token = _authService.GenerateJoborderJWT(verificationCode);
+                    var authorizeUrl = $"{_portalBaseUrl}/authorize?code={token}";
+                    _ = _emailService.SendAuthorizeLinkEmailAsync(contract.Customer.Email, contract.Customer.CompanyName, authorizeUrl, jobOrder.IsoCode);
                 }
             }
 
@@ -220,14 +240,11 @@ namespace CWMS_API.Services
 
             if (request.IsoCode != null && !await _context.Containers.AnyAsync(c => c.IsoCode == request.IsoCode))
                 throw new AppException("Không tìm thấy Container.", System.Net.HttpStatusCode.NotFound);
-            if (request.DriverId.HasValue && !await _context.Users.AnyAsync(u => u.UserId == request.DriverId))
+            if (request.DriverId.HasValue && !await _context.Drivers.AnyAsync(d => d.DriverId == request.DriverId))
                 throw new AppException("Không tìm thấy tài xế.", System.Net.HttpStatusCode.NotFound);
-            if (request.VehicleId.HasValue && !await _context.Vehicles.AnyAsync(v => v.VehicleId == request.VehicleId))
-                throw new AppException("Không tìm thấy phương tiện.", System.Net.HttpStatusCode.NotFound);
 
             if (request.IsoCode != null) jobOrder.IsoCode = request.IsoCode;
             if (request.DriverId != null) jobOrder.DriverId = request.DriverId;
-            if (request.VehicleId != null) jobOrder.VehicleId = request.VehicleId;
             if (request.JobType != null) jobOrder.JobType = request.JobType.ToUpper();
             if (request.YardId.HasValue) jobOrder.YardId = request.YardId;
             if (request.BlockId.HasValue) jobOrder.BlockId = request.BlockId;
@@ -244,15 +261,15 @@ namespace CWMS_API.Services
             if (request.EndLng.HasValue) jobOrder.EndLng = request.EndLng;
             if (request.EndName != null) jobOrder.EndName = request.EndName;
             if (request.RouteGeometry != null) jobOrder.RouteGeometry = request.RouteGeometry;
+            if (request.RouteDistanceM.HasValue) jobOrder.RouteDistanceM = request.RouteDistanceM;
             if (request.StorageDeadline.HasValue) jobOrder.StorageDeadline = request.StorageDeadline;
 
             await _context.SaveChangesAsync();
             await NotifyJobUpdate(jobOrder.JobId, jobOrder.Status ?? "PENDING", "Updated", jobOrder.DriverId);
         }
-
         public async Task AcceptJobAsync(Guid id)
         {
-            var jobOrder = await _context.JobOrders.FindAsync(id);
+            var jobOrder = await _context.JobOrders.Include(j => j.JobProgresses).FirstOrDefaultAsync(j => j.JobId == id);
             if (jobOrder == null)
             {
                 throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
@@ -263,14 +280,20 @@ namespace CWMS_API.Services
                 throw new AppException("Chỉ có thể nhận lệnh khi trạng thái đang là PENDING.", System.Net.HttpStatusCode.BadRequest);
             }
 
-            jobOrder.Status = JobOrderStatus.IN_PROGRESS;
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = id,
+                Status = JobOrderStatus.IN_PROGRESS,
+                CompletedAt = DateTime.UtcNow
+            });
             await _context.SaveChangesAsync();
-            await NotifyJobUpdate(jobOrder.JobId, jobOrder.Status, "Accepted", jobOrder.DriverId);
+            await NotifyJobUpdate(jobOrder.JobId, JobOrderStatus.IN_PROGRESS, "Accepted", jobOrder.DriverId);
         }
 
-        public async Task GateCheckAsync(Guid id)
+        public async Task PickUpJobAsync(Guid id)
         {
-            var jobOrder = await _context.JobOrders.FindAsync(id);
+            var jobOrder = await _context.JobOrders.Include(j => j.JobProgresses).FirstOrDefaultAsync(j => j.JobId == id);
             if (jobOrder == null)
             {
                 throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
@@ -278,10 +301,40 @@ namespace CWMS_API.Services
 
             if (jobOrder.Status != JobOrderStatus.IN_PROGRESS)
             {
-                throw new AppException("Lệnh phải đang ở trạng thái IN_PROGRESS để xác nhận cổng.", System.Net.HttpStatusCode.BadRequest);
+                throw new AppException("Chỉ có thể xác nhận lấy container khi trạng thái đang là IN_PROGRESS.", System.Net.HttpStatusCode.BadRequest);
             }
 
-            jobOrder.Status = JobOrderStatus.GATE_CHECKED;
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = id,
+                Status = JobOrderStatus.PICKED_UP,
+                CompletedAt = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
+            await NotifyJobUpdate(jobOrder.JobId, JobOrderStatus.PICKED_UP, "PickedUp", jobOrder.DriverId);
+        }
+
+        public async Task GateCheckAsync(Guid id)
+        {
+            var jobOrder = await _context.JobOrders.Include(j => j.JobProgresses).FirstOrDefaultAsync(j => j.JobId == id);
+            if (jobOrder == null)
+            {
+                throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
+            }
+
+            if (jobOrder.Status != JobOrderStatus.IN_PROGRESS && jobOrder.Status != JobOrderStatus.PICKED_UP)
+            {
+                throw new AppException("Lệnh phải đang ở trạng thái IN_PROGRESS hoặc PICKED_UP để xác nhận cổng.", System.Net.HttpStatusCode.BadRequest);
+            }
+
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = id,
+                Status = JobOrderStatus.GATE_CHECKED,
+                CompletedAt = DateTime.UtcNow
+            });
 
             if (jobOrder.JobType == JobOrderType.GATEIN && string.IsNullOrEmpty(jobOrder.OccupiedPos) && jobOrder.YardId.HasValue)
             {
@@ -304,12 +357,12 @@ namespace CWMS_API.Services
             }
 
             await _context.SaveChangesAsync();
-            await NotifyJobUpdate(jobOrder.JobId, jobOrder.Status, "GateChecked", jobOrder.DriverId);
+            await NotifyJobUpdate(jobOrder.JobId, JobOrderStatus.GATE_CHECKED, "GateChecked", jobOrder.DriverId);
         }
 
         public async Task YardCheckAsync(Guid id)
         {
-            var jobOrder = await _context.JobOrders.FindAsync(id);
+            var jobOrder = await _context.JobOrders.Include(j => j.JobProgresses).FirstOrDefaultAsync(j => j.JobId == id);
             if (jobOrder == null)
             {
                 throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
@@ -320,14 +373,20 @@ namespace CWMS_API.Services
                 throw new AppException("Lệnh phải đang ở trạng thái IN_PROGRESS để xác nhận tại bãi.", System.Net.HttpStatusCode.BadRequest);
             }
 
-            jobOrder.Status = JobOrderStatus.YARD_CHECKED;
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = id,
+                Status = JobOrderStatus.YARD_CHECKED,
+                CompletedAt = DateTime.UtcNow
+            });
             await _context.SaveChangesAsync();
-            await NotifyJobUpdate(jobOrder.JobId, jobOrder.Status, "YardChecked", jobOrder.DriverId);
+            await NotifyJobUpdate(jobOrder.JobId, JobOrderStatus.YARD_CHECKED, "YardChecked", jobOrder.DriverId);
         }
 
         public async Task<Guid?> CompleteJobAsync(Guid id)
         {
-            var jobOrder = await _context.JobOrders.FindAsync(id);
+            var jobOrder = await _context.JobOrders.Include(j => j.JobProgresses).FirstOrDefaultAsync(j => j.JobId == id);
             if (jobOrder == null)
             {
                 throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
@@ -349,10 +408,25 @@ namespace CWMS_API.Services
                 jobOrder.CompletedAt = now;
                 jobOrder.Status = JobOrderStatus.COMPLETED;
 
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = id,
+                    Status = JobOrderStatus.COMPLETED,
+                    CompletedAt = now
+                });
+
                 if (jobOrder.JobType == JobOrderType.GATEIN)
                 {
                     if (jobOrder.BlockId == null || jobOrder.ContractId == null)
                         throw new AppException("Lệnh GateIn cần có Block và Contract để hoàn thành.", System.Net.HttpStatusCode.BadRequest);
+
+                    var gateinContainer = await _context.Containers
+                        .AsNoTracking()
+                        .Select(c => new { c.IsoCode, c.SizeType })
+                        .FirstOrDefaultAsync(c => c.IsoCode == jobOrder.IsoCode);
+                    bool gateinIs45ft = gateinContainer?.SizeType != null
+                        && ContainerIsoMapping.LengthMap.GetValueOrDefault(char.ToUpperInvariant(gateinContainer.SizeType[0]), 20) >= 45;
 
                     _context.InventoryLedgers.Add(new InventoryLedger
                     {
@@ -368,7 +442,8 @@ namespace CWMS_API.Services
                         TypeId = jobOrder.TypeId,
                         GateInTime = now,
                         Status = InventoryLedgerStatus.IN_YARD,
-                        StorageDeadline = jobOrder.StorageDeadline
+                        StorageDeadline = jobOrder.StorageDeadline,
+                        BlockedAround = gateinIs45ft
                     });
                 }
                 else if (jobOrder.JobType == JobOrderType.REPOSITION)
@@ -381,6 +456,13 @@ namespace CWMS_API.Services
                         oldLedger.Status = InventoryLedgerStatus.MOVED;
                         oldLedger.GateOutTime = now;
                     }
+
+                    var repositionContainer = await _context.Containers
+                        .AsNoTracking()
+                        .Select(c => new { c.IsoCode, c.SizeType })
+                        .FirstOrDefaultAsync(c => c.IsoCode == jobOrder.IsoCode);
+                    bool repositionIs45ft = repositionContainer?.SizeType != null
+                        && ContainerIsoMapping.LengthMap.GetValueOrDefault(char.ToUpperInvariant(repositionContainer.SizeType[0]), 20) >= 45;
 
                     _context.InventoryLedgers.Add(new InventoryLedger
                     {
@@ -395,7 +477,8 @@ namespace CWMS_API.Services
                         IsReefer = oldLedger?.IsReefer ?? jobOrder.IsReefer,
                         TypeId = oldLedger?.TypeId ?? jobOrder.TypeId,
                         GateInTime = now,
-                        Status = InventoryLedgerStatus.IN_YARD
+                        Status = InventoryLedgerStatus.IN_YARD,
+                        BlockedAround = repositionIs45ft
                     });
                 }
                 else if (jobOrder.JobType == JobOrderType.GATEOUT)
@@ -411,11 +494,6 @@ namespace CWMS_API.Services
                     }
                 }
 
-                var container = await _context.Containers.FirstOrDefaultAsync(c => c.IsoCode == jobOrder.IsoCode);
-                if (container != null)
-                {
-                    container.State = "STACKED";
-                }
 
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
@@ -430,21 +508,67 @@ namespace CWMS_API.Services
             return exportedLedgerId;
         }
 
-        public async Task<JobOrder> VerifyCodeAsync(string code)
+        /// <summary>
+        /// Xác thực mã QR và biển số xe đầu kéo thực tế tại trạm cổng (Gate Entry) dành riêng cho tài xế bên thứ 3 (xe ngoài).
+        /// Nghiệp vụ này chỉ áp dụng cho lệnh GATEOUT (Xuất bãi): 
+        /// Kiểm tra tính hợp lệ của mã QR và sự trùng khớp của biển số xe, sau đó trực tiếp nâng trạng thái lệnh từ PENDING lên IN_PROGRESS 
+        /// để đánh dấu xe đã được phép vào bãi tìm lấy container.
+        /// </summary>
+        /// <param name="code">Mã xác thực (Verification Code) được cấp cho xe ngoài.</param>
+        /// <param name="licensePlate">Biển số xe thực tế ghi nhận tại cổng.</param>
+        /// <returns>Thông tin Lệnh vận chuyển đã được cập nhật trạng thái.</returns>
+        public async Task<JobOrder> VerifyGateEntryCodeAsync(string code, string licensePlate)
         {
             if (string.IsNullOrEmpty(code))
                 throw new AppException("Vui lòng nhập mã xác nhận.");
 
+            if (string.IsNullOrWhiteSpace(licensePlate))
+                throw new AppException("Biển số xe đầu kéo không được để trống.");
+
             var job = await _context.JobOrders
                 .Include(j => j.IsoCodeNavigation)
-                .Include(j => j.Vehicle)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.User)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.Vehicle)
+                .Include(j => j.Block)
                 .Include(j => j.Contract)
-                    .ThenInclude(c => c.Customer)
+                    .ThenInclude(c => c!.Customer)
+                .Include(j => j.JobProgresses)
                 .FirstOrDefaultAsync(j => j.VerificationCode != null && j.VerificationCode == code
-                    && (j.Status == JobOrderStatus.PENDING || j.Status == JobOrderStatus.IN_PROGRESS));
+                    && ((j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == JobOrderStatus.PENDING
+                     || (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == JobOrderStatus.IN_PROGRESS));
 
             if (job == null)
                 throw new AppException("Mã xác nhận không hợp lệ hoặc lệnh đã được thực hiện.", System.Net.HttpStatusCode.NotFound);
+
+            if (job.JobType != JobOrderType.GATEOUT)
+            {
+                throw new AppException("Mã xác thực không hợp lệ.", System.Net.HttpStatusCode.BadRequest);
+            }
+
+            if (job.Driver?.Vehicle != null)
+            {
+                var normalizedPlate = licensePlate.Replace("-", "").Replace(".", "").Replace(" ", "").Trim().ToUpper();
+                var vehiclePlate = job.Driver.Vehicle.LicensePlate.Replace("-", "").Replace(".", "").Replace(" ", "").ToUpper();
+                if (normalizedPlate != vehiclePlate)
+                    throw new AppException("Biển số xe không khớp với xe đăng ký.", System.Net.HttpStatusCode.BadRequest);
+            }
+
+            if (job.Status != JobOrderStatus.PENDING)
+                throw new AppException("Mã xác thực không hợp lệ.");
+
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = job.JobId,
+                Status = JobOrderStatus.IN_PROGRESS,
+                CompletedAt = DateTime.UtcNow
+            });
+            job.Status = JobOrderStatus.IN_PROGRESS;
+
+            await _context.SaveChangesAsync();
+            await NotifyJobUpdate(job.JobId, job.Status, "GateCheckedIn", job.DriverId);
 
             return job;
         }
@@ -455,7 +579,9 @@ namespace CWMS_API.Services
                 throw new AppException("Biển số xe đầu kéo không được để trống.");
 
             var job = await _context.JobOrders
-                .Include(j => j.Vehicle)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.Vehicle)
+                .Include(j => j.JobProgresses)
                 .FirstOrDefaultAsync(j => j.JobId == jobId);
 
             if (job == null)
@@ -464,28 +590,41 @@ namespace CWMS_API.Services
             if (job.JobType != JobOrderType.GATEIN && job.JobType != JobOrderType.GATEOUT)
                 throw new AppException("Lệnh này không phải là lệnh nhập/xuất bãi.");
 
-            if (job.JobType == JobOrderType.GATEIN && string.IsNullOrWhiteSpace(sealNo))
-                throw new AppException("Số kẹp chì không được để trống.");
+
 
             if (job.JobType == JobOrderType.GATEOUT)
             {
                 if (job.Status != JobOrderStatus.PENDING)
                     throw new AppException("Lệnh xuất bãi phải đang ở trạng thái PENDING để vào cổng.");
-                job.Status = JobOrderStatus.IN_PROGRESS;
+
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = jobId,
+                    Status = JobOrderStatus.IN_PROGRESS,
+                    CompletedAt = DateTime.UtcNow
+                });
             }
             else
             {
-                job.Status = JobOrderStatus.GATE_CHECKED;
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = jobId,
+                    Status = JobOrderStatus.GATE_CHECKED,
+                    CompletedAt = DateTime.UtcNow
+                });
             }
 
             job.SealNo = sealNo;
 
-            if (!string.IsNullOrEmpty(licensePlate) && job.VehicleId == null)
+            // Biển số kiểm tra qua driver.Vehicle (vehicle đã gắn với driver)
+            if (!string.IsNullOrEmpty(licensePlate) && job.Driver?.Vehicle != null)
             {
                 var normalizedPlate = licensePlate.Replace("-", "").Replace(".", "").Replace(" ", "").Trim().ToUpper();
-                var vehicle = await _context.Vehicles
-                    .FirstOrDefaultAsync(v => v.LicensePlate.Replace("-", "").Replace(".", "").Replace(" ", "").ToUpper() == normalizedPlate);
-                if (vehicle != null) job.VehicleId = vehicle.VehicleId;
+                var vehiclePlate = job.Driver.Vehicle.LicensePlate.Replace("-", "").Replace(".", "").Replace(" ", "").ToUpper();
+                if (normalizedPlate != vehiclePlate)
+                    throw new AppException($"Biển số xe không khớp. Xe được giao: {job.Driver.Vehicle.LicensePlate}.", System.Net.HttpStatusCode.BadRequest);
             }
 
             if (job.JobType == JobOrderType.GATEIN && string.IsNullOrEmpty(job.OccupiedPos) && job.YardId.HasValue)
@@ -515,15 +654,164 @@ namespace CWMS_API.Services
 
         public async Task DeleteJobOrderAsync(Guid id)
         {
-            var jobOrder = await _context.JobOrders.FindAsync(id);
+            var jobOrder = await _context.JobOrders.Include(j => j.JobProgresses).FirstOrDefaultAsync(j => j.JobId == id);
             if (jobOrder == null)
             {
                 throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
             }
 
-            jobOrder.Status = JobOrderStatus.CANCELLED;
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = id,
+                Status = JobOrderStatus.CANCELLED,
+                CompletedAt = DateTime.UtcNow
+            });
             await _context.SaveChangesAsync();
             await NotifyJobUpdate(id, JobOrderStatus.CANCELLED, "Deleted", jobOrder.DriverId);
+        }
+
+        /// <summary>
+        /// Lấy thông tin lệnh bằng verification code để hiển thị trên trang ủy quyền.
+        /// </summary>
+        public async Task<JobOrder> GetJobByVerificationCodeAsync(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+                throw new AppException("Mã xác nhận không hợp lệ.", System.Net.HttpStatusCode.BadRequest);
+
+            // code is the signed JWT token containing the verification code. Decode it securely:
+            var verificationCode = _authService.ValidateAndGetJoborderJWT(code);
+
+            var job = await _context.JobOrders
+                .Include(j => j.IsoCodeNavigation)
+                .Include(j => j.Yard)
+                .Include(j => j.Contract)
+                    .ThenInclude(c => c!.Customer)
+                .Include(j => j.JobProgresses)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.Vehicle)
+                .FirstOrDefaultAsync(j => j.VerificationCode == verificationCode);
+
+            if (job == null)
+                throw new AppException("Mã xác nhận không tồn tại hoặc lệnh đã được xử lý.", System.Net.HttpStatusCode.NotFound);
+
+            var latestStatus = job.JobProgresses
+                .OrderByDescending(p => p.CompletedAt)
+                .Select(p => p.Status)
+                .FirstOrDefault() ?? "PENDING";
+
+            if (latestStatus != "PENDING")
+                throw new AppException("Lệnh vận chuyển đã bắt đầu thực hiện hoặc hoàn thành. Không thể chỉnh sửa thông tin ủy quyền.", System.Net.HttpStatusCode.Gone);
+
+            return job;
+        }
+
+        /// <summary>
+        /// Tài xế T3 khai báo thông tin — tạo/cập nhật Driver + Vehicle và gắn vào job order.
+        /// </summary>
+        public async Task<JobOrder> AuthorizeDriverAsync(
+            string code,
+            string fullName,
+            string phone,
+            string idNumber,
+            string licensePlate,
+            string vehicleType)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+                throw new AppException("Mã xác nhận không được để trống.");
+
+            var verificationCode = _authService.ValidateAndGetJoborderJWT(code);
+
+            if (string.IsNullOrWhiteSpace(fullName))
+                throw new AppException("Họ và tên tài xế không được để trống.");
+            if (string.IsNullOrWhiteSpace(phone))
+                throw new AppException("Số điện thoại không được để trống.");
+            if (string.IsNullOrWhiteSpace(idNumber))
+                throw new AppException("Số CCCD/GPLX không được để trống.");
+            if (string.IsNullOrWhiteSpace(licensePlate))
+                throw new AppException("Biển số xe không được để trống.");
+
+            var job = await _context.JobOrders
+                .Include(j => j.JobProgresses)
+                .FirstOrDefaultAsync(j => j.VerificationCode == verificationCode);
+
+            if (job == null)
+                throw new AppException("Mã xác nhận không tồn tại hoặc lệnh đã được xử lý.", System.Net.HttpStatusCode.NotFound);
+
+            var latestStatus = job.JobProgresses
+                .OrderByDescending(p => p.CompletedAt)
+                .Select(p => p.Status)
+                .FirstOrDefault() ?? "PENDING";
+
+            if (latestStatus != "PENDING")
+                throw new AppException("Lệnh vận chuyển đã bắt đầu thực hiện hoặc hoàn thành. Không thể chỉnh sửa thông tin ủy quyền.", System.Net.HttpStatusCode.Gone);
+
+            if (job.DriverId.HasValue)
+            {
+                // Cập nhật tài xế và phương tiện đã khai báo trước đó
+                var existingDriver = await _context.Drivers
+                    .Include(d => d.Vehicle)
+                    .FirstOrDefaultAsync(d => d.DriverId == job.DriverId.Value);
+
+                if (existingDriver != null)
+                {
+                    existingDriver.FullName = fullName.Trim();
+                    existingDriver.Phone = phone.Trim();
+                    existingDriver.IdNumber = idNumber.Trim();
+
+                    if (existingDriver.Vehicle != null)
+                    {
+                        existingDriver.Vehicle.LicensePlate = licensePlate.Trim().ToUpper();
+                        existingDriver.Vehicle.VehicleType = vehicleType.Trim();
+                    }
+                    else
+                    {
+                        var vehicle = new Vehicle
+                        {
+                            LicensePlate = licensePlate.Trim().ToUpper(),
+                            VehicleType = vehicleType.Trim(),
+                            Status = "Active"
+                        };
+                        _context.Vehicles.Add(vehicle);
+                        await _context.SaveChangesAsync();
+                        existingDriver.VehicleId = vehicle.VehicleId;
+                    }
+                }
+            }
+            else
+            {
+                // Tạo Vehicle mới
+                var vehicle = new Vehicle
+                {
+                    LicensePlate = licensePlate.Trim().ToUpper(),
+                    VehicleType = vehicleType.Trim(),
+                    Status = "Active"
+                };
+                _context.Vehicles.Add(vehicle);
+                await _context.SaveChangesAsync(); // cần VehicleId trước
+
+                // Tạo Driver T3 mới
+                var driver = new Driver
+                {
+                    DriverId = Guid.NewGuid(),
+                    IsInternal = false,
+                    FullName = fullName.Trim(),
+                    Phone = phone.Trim(),
+                    IdNumber = idNumber.Trim(),
+                    VehicleId = vehicle.VehicleId,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _context.Drivers.Add(driver);
+
+                // Gắn vào job order
+                job.DriverId = driver.DriverId;
+            }
+
+            await _context.SaveChangesAsync();
+
+            await NotifyJobUpdate(job.JobId, job.Status, "DriverAuthorized", null);
+
+            return job;
         }
     }
 }

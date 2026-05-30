@@ -27,7 +27,10 @@ namespace CWMS_API.Services
 
             if (!string.IsNullOrEmpty(keyword))
             {
-                query = query.Where(y => y.YardName.Contains(keyword) || (y.Address != null && y.Address.Contains(keyword)));
+                query = query.Where(y =>
+                    EF.Functions.ILike(EF.Functions.Unaccent(y.YardName), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    (y.Address != null && EF.Functions.ILike(EF.Functions.Unaccent(y.Address), "%" + EF.Functions.Unaccent(keyword) + "%"))
+                );
             }
 
             if (!string.IsNullOrEmpty(status))

@@ -82,5 +82,56 @@ namespace CWMS_API.Controllers
                 return StatusCode(500, new { message = $"Failed to query OSRM routing: {ex.Message}" });
             }
         }
+
+        [HttpGet("{service}/v1/{profile}/{coordinates}")]
+        public async Task<IActionResult> ProxyOsrm(
+            string service,
+            string profile,
+            string coordinates)
+        {
+            var queryString = Request.QueryString.ToString();
+            try
+            {
+                var client = _httpClientFactory.CreateClient();
+                var osrmUrl = $"{_osrmBaseUrl.TrimEnd('/')}/{service}/v1/{profile}/{coordinates}{queryString}";
+
+                var response = await client.GetAsync(osrmUrl);
+                if (response.IsSuccessStatusCode)
+                {
+                    var content = await response.Content.ReadAsStringAsync();
+                    return Content(content, "application/json");
+                }
+
+                var fallbackUrl = $"https://router.project-osrm.org/{service}/v1/{profile}/{coordinates}{queryString}";
+                var fallbackResponse = await client.GetAsync(fallbackUrl);
+                if (fallbackResponse.IsSuccessStatusCode)
+                {
+                    var content = await fallbackResponse.Content.ReadAsStringAsync();
+                    return Content(content, "application/json");
+                }
+
+                return StatusCode((int)fallbackResponse.StatusCode, new { message = $"OSRM {service} service failed." });
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    var client = _httpClientFactory.CreateClient();
+                    var fallbackUrl = $"https://router.project-osrm.org/{service}/v1/{profile}/{coordinates}{queryString}";
+                    var fallbackResponse = await client.GetAsync(fallbackUrl);
+                    if (fallbackResponse.IsSuccessStatusCode)
+                    {
+                        var content = await fallbackResponse.Content.ReadAsStringAsync();
+                        return Content(content, "application/json");
+                    }
+                }
+                catch (Exception fallbackEx)
+                {
+                    Console.WriteLine($"Fallback OSRM also failed: {fallbackEx.Message}");
+                }
+
+                return StatusCode(500, new { message = $"Failed to query OSRM {service} service: {ex.Message}" });
+            }
+        }
     }
 }

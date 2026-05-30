@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CWMS_API.Models;
 
@@ -7,9 +8,10 @@ public partial class JobOrder
 {
     public Guid JobId { get; set; }
 
+    // FK → drivers (bao gồm tài xế nội bộ và bên thứ 3)
     public Guid? DriverId { get; set; }
 
-    public int? VehicleId { get; set; }
+    // Vehicle suy ra qua: job.Driver.Vehicle (driver.vehicle_id → vehicles)
 
     public int? YardId { get; set; }
 
@@ -17,7 +19,15 @@ public partial class JobOrder
 
     public string JobType { get; set; } = null!;
 
-    public string? Status { get; set; }
+    [NotMapped]
+    public string? Status
+    {
+        get
+        {
+            return JobProgresses?.OrderByDescending(p => p.CompletedAt).FirstOrDefault()?.Status ?? "PENDING";
+        }
+        set { }
+    }
 
     public string? EPodUrl { get; set; }
 
@@ -35,11 +45,10 @@ public partial class JobOrder
 
     public string IsoCode { get; set; } = null!;
 
-    public virtual User? Driver { get; set; }
+    // Navigation → drivers (supertype: nội bộ hoặc T3)
+    public virtual Driver? Driver { get; set; }
 
     public virtual Container IsoCodeNavigation { get; set; } = null!;
-
-    public virtual Vehicle? Vehicle { get; set; }
 
     public virtual Yard? Yard { get; set; }
 
@@ -58,5 +67,9 @@ public partial class JobOrder
     public decimal? EndLng { get; set; }
     public string? EndName { get; set; }
     public string? RouteGeometry { get; set; }
+    public double? RouteDistanceM { get; set; }
     public DateTime? StorageDeadline { get; set; }
+
+    public virtual ICollection<JobProgress> JobProgresses { get; set; } = new List<JobProgress>();
 }
+

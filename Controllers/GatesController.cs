@@ -40,17 +40,30 @@ namespace CWMS_API.Controllers
                 job.IsoCode,
                 job.JobType,
                 job.Status,
-                TruckPlate = job.Vehicle?.LicensePlate,
+                TruckPlate = job.Driver?.Vehicle?.LicensePlate,
                 job.IsReefer,
                 job.CargoWeight,
                 job.SealNo,
+                JobProgresses = job.JobProgresses?.Select(p => new
+                {
+                    p.ProgressId,
+                    p.JobId,
+                    p.Status,
+                    p.CompletedAt
+                }).OrderBy(p => p.CompletedAt).ToList(),
+                Driver = job.Driver != null ? new { FullName = job.Driver.IsInternal ? job.Driver.User?.FullName : job.Driver.FullName } : null,
+                Vehicle = job.Driver?.Vehicle != null ? new { job.Driver.Vehicle.LicensePlate } : null,
+                Block = job.Block != null ? new { job.Block.BlockName } : null,
+                job.OccupiedPos,
+                Container = job.IsoCodeNavigation != null ? new { job.IsoCodeNavigation.IsoCode, job.IsoCodeNavigation.SizeType } : null,
+                job.StorageDeadline
             });
         }
 
         [HttpPost("verify-code")]
         public async Task<IActionResult> VerifyCode([FromBody] VerifyCodeRequest request)
         {
-            var job = await _jobOrdersService.VerifyCodeAsync(request.Code);
+            var job = await _jobOrdersService.VerifyGateEntryCodeAsync(request.Code, request.LicensePlate);
 
             return Ok(new
             {
@@ -61,6 +74,20 @@ namespace CWMS_API.Controllers
                 CompanyName = job.Contract?.Customer?.CompanyName,
                 job.IsReefer,
                 job.CargoWeight,
+                job.SealNo,
+                JobProgresses = job.JobProgresses?.Select(p => new
+                {
+                    p.ProgressId,
+                    p.JobId,
+                    p.Status,
+                    p.CompletedAt
+                }).OrderBy(p => p.CompletedAt).ToList(),
+                Driver = job.Driver != null ? new { FullName = job.Driver.IsInternal ? job.Driver.User?.FullName : job.Driver.FullName } : null,
+                Vehicle = job.Driver?.Vehicle != null ? new { job.Driver.Vehicle.LicensePlate } : null,
+                Block = job.Block != null ? new { job.Block.BlockName } : null,
+                job.OccupiedPos,
+                Container = job.IsoCodeNavigation != null ? new { job.IsoCodeNavigation.IsoCode, job.IsoCodeNavigation.SizeType } : null,
+                job.StorageDeadline
             });
         }
 
@@ -114,6 +141,7 @@ namespace CWMS_API.Controllers
     public class VerifyCodeRequest
     {
         public string Code { get; set; } = string.Empty;
+        public string LicensePlate { get; set; } = string.Empty;
     }
 
     public class GateCheckInRequest

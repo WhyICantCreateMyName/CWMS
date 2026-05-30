@@ -17,8 +17,6 @@ public partial class User
 
     public string? Phone { get; set; }
 
-    public string? LicenseClass { get; set; }
-
     public string Email { get; set; } = null!;
 
     public DateTime? CreateAt { get; set; }
@@ -26,7 +24,8 @@ public partial class User
     public string? Status { get; set; }
     public string? DeviceToken { get; set; }
 
-    public virtual ICollection<JobOrder> JobOrders { get; set; } = new List<JobOrder>();
-
     public virtual Role Role { get; set; } = null!;
+
+    // Tài xế nội bộ trỏ vào User thông qua bảng drivers (drivers.user_id → users)
+    public virtual Driver? DriverProfile { get; set; }
 }

@@ -205,11 +205,6 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("size_type");
 
-                    b.Property<string>("State")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("state");
-
                     b.Property<string>("Status")
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(20)
@@ -378,6 +373,61 @@ namespace CWMS_API.Migrations
                     b.ToTable("customers", (string)null);
                 });
 
+            modelBuilder.Entity("CWMS_API.Models.Driver", b =>
+                {
+                    b.Property<Guid>("DriverId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("driver_id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("FullName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("full_name");
+
+                    b.Property<string>("IdNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("id_number");
+
+                    b.Property<bool>("IsInternal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_internal");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<int?>("VehicleId")
+                        .HasColumnType("integer")
+                        .HasColumnName("vehicle_id");
+
+                    b.HasKey("DriverId")
+                        .HasName("drivers_pkey");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.HasIndex("VehicleId")
+                        .IsUnique();
+
+                    b.ToTable("drivers", (string)null);
+                });
+
             modelBuilder.Entity("CWMS_API.Models.InventoryLedger", b =>
                 {
                     b.Property<Guid>("LedgerId")
@@ -390,9 +440,11 @@ namespace CWMS_API.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("block_id");
 
-                    b.Property<int?>("BlockedBay")
-                        .HasColumnType("integer")
-                        .HasColumnName("blocked_bay");
+                    b.Property<bool>("BlockedAround")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("blocked_around");
 
                     b.Property<decimal>("CargoWeight")
                         .HasPrecision(10, 2)
@@ -728,6 +780,10 @@ namespace CWMS_API.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("occupied_pos");
 
+                    b.Property<double?>("RouteDistanceM")
+                        .HasColumnType("double precision")
+                        .HasColumnName("route_distance_m");
+
                     b.Property<string>("RouteGeometry")
                         .HasColumnType("text")
                         .HasColumnName("route_geometry");
@@ -751,13 +807,6 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("start_name");
 
-                    b.Property<string>("Status")
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)")
-                        .HasColumnName("status")
-                        .HasDefaultValueSql("'PENDING'::character varying");
-
                     b.Property<DateTime?>("StorageDeadline")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("storage_deadline");
@@ -765,10 +814,6 @@ namespace CWMS_API.Migrations
                     b.Property<short?>("TypeId")
                         .HasColumnType("smallint")
                         .HasColumnName("type_id");
-
-                    b.Property<int?>("VehicleId")
-                        .HasColumnType("integer")
-                        .HasColumnName("vehicle_id");
 
                     b.Property<string>("VerificationCode")
                         .HasColumnType("text")
@@ -791,11 +836,41 @@ namespace CWMS_API.Migrations
 
                     b.HasIndex("TypeId");
 
-                    b.HasIndex("VehicleId");
-
                     b.HasIndex("YardId");
 
                     b.ToTable("job_orders", (string)null);
+                });
+
+            modelBuilder.Entity("CWMS_API.Models.JobProgress", b =>
+                {
+                    b.Property<Guid>("ProgressId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("progress_id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTime>("CompletedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.HasKey("ProgressId")
+                        .HasName("job_progress_pkey");
+
+                    b.HasIndex("JobId");
+
+                    b.ToTable("job_progress", (string)null);
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Role", b =>
@@ -852,11 +927,6 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("full_name");
 
-                    b.Property<string>("LicenseClass")
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)")
-                        .HasColumnName("license_class");
-
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -910,12 +980,6 @@ namespace CWMS_API.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("create_at")
                         .HasDefaultValueSql("now()");
-
-                    b.Property<bool?>("IsInternal")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("is_internal");
 
                     b.Property<string>("LicensePlate")
                         .IsRequired()
@@ -1026,6 +1090,23 @@ namespace CWMS_API.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("CWMS_API.Models.Driver", b =>
+                {
+                    b.HasOne("CWMS_API.Models.User", "User")
+                        .WithOne("DriverProfile")
+                        .HasForeignKey("CWMS_API.Models.Driver", "UserId")
+                        .HasConstraintName("drivers_user_id_fkey");
+
+                    b.HasOne("CWMS_API.Models.Vehicle", "Vehicle")
+                        .WithOne("Driver")
+                        .HasForeignKey("CWMS_API.Models.Driver", "VehicleId")
+                        .HasConstraintName("drivers_vehicle_id_fkey");
+
+                    b.Navigation("User");
+
+                    b.Navigation("Vehicle");
+                });
+
             modelBuilder.Entity("CWMS_API.Models.InventoryLedger", b =>
                 {
                     b.HasOne("CWMS_API.Models.Block", "Block")
@@ -1126,7 +1207,7 @@ namespace CWMS_API.Migrations
                         .HasForeignKey("ContractId")
                         .HasConstraintName("job_orders_contract_id_fkey");
 
-                    b.HasOne("CWMS_API.Models.User", "Driver")
+                    b.HasOne("CWMS_API.Models.Driver", "Driver")
                         .WithMany("JobOrders")
                         .HasForeignKey("DriverId")
                         .HasConstraintName("job_orders_driver_id_fkey");
@@ -1141,11 +1222,6 @@ namespace CWMS_API.Migrations
                         .WithMany("JobOrders")
                         .HasForeignKey("TypeId")
                         .HasConstraintName("job_orders_type_id_fkey");
-
-                    b.HasOne("CWMS_API.Models.Vehicle", "Vehicle")
-                        .WithMany("JobOrders")
-                        .HasForeignKey("VehicleId")
-                        .HasConstraintName("job_orders_vehicle_id_fkey");
 
                     b.HasOne("CWMS_API.Models.Yard", "Yard")
                         .WithMany()
@@ -1162,9 +1238,19 @@ namespace CWMS_API.Migrations
 
                     b.Navigation("Type");
 
-                    b.Navigation("Vehicle");
-
                     b.Navigation("Yard");
+                });
+
+            modelBuilder.Entity("CWMS_API.Models.JobProgress", b =>
+                {
+                    b.HasOne("CWMS_API.Models.JobOrder", "Job")
+                        .WithMany("JobProgresses")
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("job_progress_job_id_fkey");
+
+                    b.Navigation("Job");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.User", b =>
@@ -1211,9 +1297,19 @@ namespace CWMS_API.Migrations
                     b.Navigation("Invoices");
                 });
 
+            modelBuilder.Entity("CWMS_API.Models.Driver", b =>
+                {
+                    b.Navigation("JobOrders");
+                });
+
             modelBuilder.Entity("CWMS_API.Models.Invoice", b =>
                 {
                     b.Navigation("InvoiceLines");
+                });
+
+            modelBuilder.Entity("CWMS_API.Models.JobOrder", b =>
+                {
+                    b.Navigation("JobProgresses");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Role", b =>
@@ -1223,12 +1319,12 @@ namespace CWMS_API.Migrations
 
             modelBuilder.Entity("CWMS_API.Models.User", b =>
                 {
-                    b.Navigation("JobOrders");
+                    b.Navigation("DriverProfile");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Vehicle", b =>
                 {
-                    b.Navigation("JobOrders");
+                    b.Navigation("Driver");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Yard", b =>

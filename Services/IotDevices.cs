@@ -41,7 +41,10 @@ namespace CWMS_API.Services
 
             if (!string.IsNullOrEmpty(keyword))
             {
-                query = query.Where(d => d.MacAddress.Contains(keyword) || (d.DeviceName != null && d.DeviceName.Contains(keyword)));
+                query = query.Where(d =>
+                    EF.Functions.ILike(EF.Functions.Unaccent(d.MacAddress), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    (d.DeviceName != null && EF.Functions.ILike(EF.Functions.Unaccent(d.DeviceName), "%" + EF.Functions.Unaccent(keyword) + "%"))
+                );
             }
 
             if (!string.IsNullOrEmpty(status))

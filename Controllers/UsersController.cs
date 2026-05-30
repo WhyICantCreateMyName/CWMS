@@ -18,7 +18,6 @@ namespace CWMS_API.Controllers
         public string Email { get; set; } = string.Empty;
         public short RoleId { get; set; }
         public string? Phone { get; set; }
-        public string? LicenseClass { get; set; }
     }
 
     public class UpdateUserRequest
@@ -27,7 +26,6 @@ namespace CWMS_API.Controllers
         public string? Email { get; set; }
         public string? Phone { get; set; }
         public string? Password { get; set; }
-        public string? LicenseClass { get; set; }
         public string? Status { get; set; }
         public short RoleId { get; set; }
     }
@@ -56,8 +54,7 @@ namespace CWMS_API.Controllers
                     FullName = request.FullName,
                     Email = request.Email,
                     RoleId = request.RoleId,
-                    Phone = request.Phone,
-                    LicenseClass = request.LicenseClass
+                    Phone = request.Phone
                 };
 
                 await _usersService.RegisterAsync(user, request.Password);
@@ -80,9 +77,11 @@ namespace CWMS_API.Controllers
             [FromQuery] int page = 1,
             [FromQuery] int limit = 10,
             [FromQuery] string? keyword = null,
-            [FromQuery] string? status = null)
+            [FromQuery] string? status = null,
+            [FromQuery] int? roleId = null,
+            [FromQuery] bool? hasVehicle = null)
         {
-            var (total, items) = await _usersService.GetUsersAsync(page, limit, keyword, status);
+            var (total, items) = await _usersService.GetUsersAsync(page, limit, keyword, status, roleId, hasVehicle);
 
             var formattedItems = items.Select(u => new
             {
@@ -91,10 +90,10 @@ namespace CWMS_API.Controllers
                 u.FullName,
                 u.Email,
                 u.Phone,
-                u.LicenseClass,
                 u.Status,
                 u.CreateAt,
-                Role = new { u.Role.RoleId, u.Role.RoleName }
+                Role = new { u.Role.RoleId, u.Role.RoleName },
+                Vehicle = u.DriverProfile?.Vehicle != null ? new { u.DriverProfile.Vehicle.VehicleId, u.DriverProfile.Vehicle.LicensePlate, u.DriverProfile.Vehicle.VehicleType } : null
             });
 
             return Ok(new { total, page, limit, data = formattedItems });
@@ -113,7 +112,6 @@ namespace CWMS_API.Controllers
                 user.FullName,
                 user.Email,
                 user.Phone,
-                user.LicenseClass,
                 user.Status,
                 user.CreateAt,
                 Role = new { user.Role.RoleId, user.Role.RoleName }
@@ -151,7 +149,6 @@ namespace CWMS_API.Controllers
                     FullName = request.FullName,
                     Email = request.Email,
                     Phone = request.Phone,
-                    LicenseClass = request.LicenseClass,
                     RoleId = request.RoleId
                 };
 

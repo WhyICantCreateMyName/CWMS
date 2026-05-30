@@ -20,7 +20,7 @@ namespace CWMS_API.Services
             _maxLimit = config.GetValue<int>("Rule:Pagination:MaxLimit", 50);
         }
 
-        public async Task<(int total, List<Container> items)> GetContainersAsync(int page, int limit, string? keyword, string? state, string? status)
+        public async Task<(int total, List<Container> items)> GetContainersAsync(int page, int limit, string? keyword, string? status)
         {
             if (page < 1) page = 1;
             if (limit < 1) limit = 10;
@@ -30,13 +30,13 @@ namespace CWMS_API.Services
 
             if (!string.IsNullOrEmpty(keyword))
             {
-                query = query.Where(c => c.IsoCode.Contains(keyword) || c.SizeType.Contains(keyword));
+                query = query.Where(c =>
+                    EF.Functions.ILike(EF.Functions.Unaccent(c.IsoCode), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    EF.Functions.ILike(EF.Functions.Unaccent(c.SizeType), "%" + EF.Functions.Unaccent(keyword) + "%")
+                );
             }
 
-            if (!string.IsNullOrEmpty(state))
-            {
-                query = query.Where(c => c.State == state);
-            }
+
 
             if (!string.IsNullOrEmpty(status))
             {
@@ -66,10 +66,6 @@ namespace CWMS_API.Services
         public async Task<Container> CreateContainerAsync(Container container)
         {
             container.IsoCode = container.IsoCode.Trim().ToUpper();
-            if (string.IsNullOrEmpty(container.State))
-            {
-                container.State = "Empty";
-            }
             container.Status = "Active";
 
             _context.Containers.Add(container);
@@ -88,7 +84,6 @@ namespace CWMS_API.Services
             if (updatedContainer.SizeType != null) container.SizeType = updatedContainer.SizeType;
             if (updatedContainer.TareWeight > 0) container.TareWeight = updatedContainer.TareWeight;
             if (updatedContainer.MaxPayload > 0) container.MaxPayload = updatedContainer.MaxPayload;
-            if (updatedContainer.State != null) container.State = updatedContainer.State;
             if (updatedContainer.Status != null) container.Status = updatedContainer.Status;
 
             await _context.SaveChangesAsync();

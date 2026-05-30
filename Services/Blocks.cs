@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Npgsql;
-using Dapper;
-using System.Text.Json;
 using CWMS_API.Models;
 using CWMS_API.Utils;
 
@@ -70,7 +68,7 @@ namespace CWMS_API.Services
                 .ToListAsync();
 
             var jobs = await _context.JobOrders
-                .Where(j => j.BlockId == id && (j.Status == "Pending" || j.Status == "InProgress"))
+                .Where(j => j.BlockId == id && ((j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == "PENDING" || (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == "IN_PROGRESS"))
                 .Select(j => j.OccupiedPos)
                 .ToListAsync();
 
@@ -194,34 +192,94 @@ namespace CWMS_API.Services
 
         public async Task<List<BlockOccupancy>> GetBlockStatisticsAsync(int yardId)
         {
-            using var connection = _context.Database.GetDbConnection();
-            var rawItems = await connection.QueryAsync<BlockOccupancyRaw>(
-                "SELECT * FROM fn_get_blocks_occupancy(@p_yard_id)",
-                new { p_yard_id = yardId }
-            );
+            // Query 1: lấy tất cả blocks Active của yard
+            var blocks = await _context.Blocks
+                .Where(b => b.YardId == yardId && b.Status == "Active")
+                .OrderBy(b => b.BlockName)
+                .ToListAsync();
 
-            var result = rawItems.Select(raw =>
+            if (blocks.Count == 0)
+                return new List<BlockOccupancy>();
+
+            var blockIds = blocks.Select(b => b.BlockId).ToList();
+
+            // Query 2: lấy các vùng DISABLED của từng block
+            var exceptions = await _context.BlockExceptions
+                .Where(e => blockIds.Contains(e.BlockId) &&
+                            e.Type != null && e.Type.ToUpper() == "DISABLED")
+                .ToListAsync();
+
+            // Query 3: đếm container IN_YARD, nhóm theo (block_id, size_type)
+            var containerCounts = await _context.InventoryLedgers
+                .Where(il => blockIds.Contains(il.BlockId) && il.Status == "IN_YARD")
+                .Join(
+                    _context.Containers,
+                    il => il.IsoCode,
+                    c  => c.IsoCode,
+                    (il, c) => new { il.BlockId, c.SizeType }
+                )
+                .GroupBy(x => new { x.BlockId, x.SizeType })
+                .Select(g => new
+                {
+                    g.Key.BlockId,
+                    g.Key.SizeType,
+                    Count = (long)g.Count()
+                })
+                .ToListAsync();
+
+            // Tính toán phía C# — nhất quán logic cũ
+            return blocks.Select(block =>
             {
-                var disabledZones = string.IsNullOrEmpty(raw.DisabledExceptions) || raw.DisabledExceptions == "[]"
-                    ? Array.Empty<DisabledZone>()
-                    : JsonSerializer.Deserialize<DisabledZone[]>(raw.DisabledExceptions,
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                      ?? Array.Empty<DisabledZone>();
+                // ── Bay vật lý ───────────────────────────────────────────────────────
+                // Block prefer 2 TEU (40ft/45ft):
+                //   MaxBays = số slot 40ft thực sự, không có khái niệm bay chẵn/lẻ.
+                //   physicalBays = MaxBays
+                //
+                // Block prefer 1 TEU (20ft):
+                //   MaxBays đánh theo chuẩn ISO gồm cả bay lẻ (vị trí) và bay chẵn (ảo).
+                //   physicalBays = (MaxBays + 1) / 2   [chỉ bay lẻ: 1,3,5,...]
+                //   ví dụ MaxBays=39 → (39+1)/2 = 20 vị trí
+                long physicalBays = block.PreferredSizeTeu >= 2.0m
+                    ? block.MaxBays               // 40ft: mỗi bay = 1 slot 2TEU
+                    : (block.MaxBays + 1) / 2;    // 20ft: chỉ bay lẻ
 
-                var disabledSlots = disabledZones.Sum(z => (long)z.SlotCount);
-                long totalSlots = (long)raw.MaxBays * raw.MaxRows * raw.MaxTiers;
+                // Disabled slots — cùng quy tắc
+                var disabledSlots = exceptions
+                    .Where(e => e.BlockId == block.BlockId)
+                    .Sum(e =>
+                    {
+                        int rawBays = e.ToBay.GetValueOrDefault() - e.FromBay.GetValueOrDefault() + 1;
+                        long physDisabledBays = block.PreferredSizeTeu >= 2.0m
+                            ? rawBays              // 40ft: không chia
+                            : (rawBays + 1) / 2;  // 20ft: chỉ bay lẻ
+                        return physDisabledBays
+                            * (e.ToRow.GetValueOrDefault()  - e.FromRow.GetValueOrDefault()  + 1)
+                            * (e.ToTier.GetValueOrDefault() - e.FromTier.GetValueOrDefault() + 1);
+                    });
+
+                long totalSlots     = physicalBays * block.MaxRows * block.MaxTiers;
                 long availableSlots = Math.Max(totalSlots - disabledSlots, 0);
-                long capacityTeu = availableSlots;
 
-                var containerCounts = string.IsNullOrEmpty(raw.ContainerCounts) || raw.ContainerCounts == "[]"
-                    ? Array.Empty<ContainerCountBySize>()
-                    : JsonSerializer.Deserialize<ContainerCountBySize[]>(raw.ContainerCounts,
-                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                      ?? Array.Empty<ContainerCountBySize>();
+                // Capacity TEU
+                int  teuPerSlot  = block.PreferredSizeTeu >= 2.0m ? 2 : 1;
+                long capacityTeu = availableSlots * teuPerSlot;
 
-                long occupiedTeu = containerCounts.Sum(c =>
-                    c.Count * GetTeuFactor(c.SizeType)
-                );
+
+
+
+                // Containers đang lưu trong block này
+                var counts = containerCounts
+                    .Where(c => c.BlockId == block.BlockId)
+                    .Select(c => new ContainerCountBySize
+                    {
+                        SizeType = c.SizeType ?? string.Empty,
+                        Count    = c.Count
+                    })
+                    .ToList();
+
+                // occupiedTeu: 20ft = 1 TEU, 40ft/45ft = 2 TEU
+                long occupiedTeu = counts.Sum(c =>
+                    c.Count * (string.IsNullOrWhiteSpace(c.SizeType) || char.ToUpper(c.SizeType[0]) == '2' ? 1L : 2L));
 
                 var occupancyRate = capacityTeu > 0
                     ? Math.Round((decimal)occupiedTeu / capacityTeu * 100, 2)
@@ -229,28 +287,21 @@ namespace CWMS_API.Services
 
                 return new BlockOccupancy
                 {
-                    BlockId = raw.BlockId,
-                    BlockName = raw.BlockName,
-                    YardId = raw.YardId,
-                    Status = raw.Status,
-                    MaxBays = raw.MaxBays,
-                    MaxRows = raw.MaxRows,
-                    MaxTiers = raw.MaxTiers,
-                    TotalSlots = availableSlots,
-                    CapacityTeu = capacityTeu,
-                    OccupiedTeu = occupiedTeu,
-                    OccupancyRate = occupancyRate,
-                    ContainerCounts = containerCounts.ToList(),
+                    BlockId          = block.BlockId,
+                    BlockName        = block.BlockName,
+                    YardId           = block.YardId,
+                    Status           = block.Status ?? string.Empty,
+                    MaxBays          = block.MaxBays,
+                    MaxRows          = block.MaxRows,
+                    MaxTiers         = block.MaxTiers,
+                    TotalSlots       = availableSlots,
+                    PreferredSizeTeu = block.PreferredSizeTeu,
+                    CapacityTeu      = capacityTeu,
+                    OccupiedTeu      = occupiedTeu,
+                    OccupancyRate    = occupancyRate,
+                    ContainerCounts  = counts,
                 };
             }).ToList();
-
-            return result;
-        }
-
-        private static int GetTeuFactor(string sizeType)
-        {
-            if (string.IsNullOrWhiteSpace(sizeType)) return 1;
-            return char.ToUpperInvariant(sizeType[0]) == '2' ? 1 : 2;
         }
 
         public async Task<object?> SuggestSlotAsync(string isoCode, decimal cargoWeight, int yardId, bool isReefer)

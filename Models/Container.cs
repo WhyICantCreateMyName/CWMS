@@ -11,8 +11,6 @@ public partial class Container
 
     public decimal MaxPayload { get; set; }
 
-    public string? State { get; set; }
-
     public string? Status { get; set; }
     public DateTime CreateAt { get; set; } = DateTime.UtcNow;
 
@@ -55,6 +53,7 @@ public static class ContainerIsoMapping
             { "G1", new("General Purpose (Passive vents)", false, "Dry") },
             { "G2", new("General Purpose (Openings at one or both ends + vents)", false, "Dry") },
             { "G3", new("General Purpose (Openings at one or both ends, vents, test 1)", false, "Dry") },
+            { "HC", new("High Cube (Dry container)", false, "Dry") },
             
             // Refrigerated / Thermal (Hàng lạnh / Cách nhiệt)
             { "R0", new("Refrigerated (Mechanically refrigerated)", true, "Reefer") },
@@ -110,7 +109,14 @@ public static class ContainerIsoMapping
 
         var lengthFt = LengthMap.GetValueOrDefault(lengthChar, 0);
         var heightFt = HeightMap.GetValueOrDefault(heightChar, 0m);
-        var typeSpecs = TypeMap.GetValueOrDefault(typeStr, new TypeSpecs("Unknown", false, "Unknown"));
+        
+        // Nếu là mã High Cube (HC) thì mặc định cao 9.5ft
+        if (typeStr.Equals("HC", StringComparison.OrdinalIgnoreCase))
+        {
+            heightFt = 9.5m;
+        }
+
+        var typeSpecs = TypeMap.GetValueOrDefault(typeStr.ToUpperInvariant(), new TypeSpecs("Unknown", false, "Unknown"));
 
         return new ContainerSpecs
         {

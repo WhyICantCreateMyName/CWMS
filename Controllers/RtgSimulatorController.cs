@@ -54,17 +54,18 @@ namespace CWMS_API.Controllers
                 .Include(j => j.IsoCodeNavigation)
                 .Include(j => j.Driver)
                 .Include(j => j.Block)
+                .Include(j => j.JobProgresses)
                 .Where(j =>
-                    (j.JobType == JobOrderType.GATEIN && j.Status == JobOrderStatus.GATE_CHECKED) ||
-                    (j.JobType == JobOrderType.GATEOUT && j.Status == JobOrderStatus.IN_PROGRESS) ||
-                    (j.JobType == JobOrderType.REPOSITION && j.Status == JobOrderStatus.IN_PROGRESS))
+                    (j.JobType == JobOrderType.GATEIN && (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == JobOrderStatus.GATE_CHECKED) ||
+                    (j.JobType == JobOrderType.GATEOUT && (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == JobOrderStatus.IN_PROGRESS) ||
+                    (j.JobType == JobOrderType.REPOSITION && (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == JobOrderStatus.IN_PROGRESS))
                 .OrderByDescending(j => j.CreateAt)
                 .Select(j => new
                 {
                     j.JobId,
                     j.IsoCode,
                     j.JobType,
-                    j.Status,
+                    Status = j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING",
                     j.OccupiedPos,
                     j.IsReefer,
                     DriverName = j.Driver != null ? j.Driver.FullName : null,
@@ -83,21 +84,29 @@ namespace CWMS_API.Controllers
         [HttpPost("{id}/yard-confirm")]
         public async Task<IActionResult> YardConfirm(Guid id)
         {
-            var job = await _context.JobOrders.FindAsync(id);
+            var job = await _context.JobOrders
+                .Include(j => j.JobProgresses)
+                .FirstOrDefaultAsync(j => j.JobId == id);
             if (job == null) throw new AppException("Không tìm thấy lệnh.", System.Net.HttpStatusCode.NotFound);
 
             if (job.Status != JobOrderStatus.IN_PROGRESS)
                 throw new AppException($"Lệnh phải ở trạng thái IN_PROGRESS. Hiện tại: {job.Status}", System.Net.HttpStatusCode.BadRequest);
 
-            job.Status = JobOrderStatus.YARD_CHECKED;
+            _context.JobProgresses.Add(new JobProgress
+            {
+                ProgressId = Guid.NewGuid(),
+                JobId = id,
+                Status = JobOrderStatus.YARD_CHECKED,
+                CompletedAt = DateTime.UtcNow
+            });
 
             // Ghi chú: Ledger chỉ được đóng sổ (EXPORTED) khi container thực sự
             // ra khỏi cổng bãi — tức là khi bảo vệ xác nhận qua POST /gate/check-out.
             // KHÔNG đóng sổ ở đây để tránh conflict với luồng check-out.
 
             await _context.SaveChangesAsync();
-            await NotifyJobUpdate(job.JobId, job.Status, "YardChecked", job.DriverId);
-            return Ok(new { message = "RTG đã gắp container lên xe.", status = job.Status });
+            await NotifyJobUpdate(job.JobId, JobOrderStatus.YARD_CHECKED, "YardChecked", job.DriverId);
+            return Ok(new { message = "RTG đã gắp container lên xe.", status = JobOrderStatus.YARD_CHECKED });
         }
 
         /// <summary>
@@ -107,7 +116,9 @@ namespace CWMS_API.Controllers
         [HttpPost("{id}/place-confirm")]
         public async Task<IActionResult> PlaceConfirm(Guid id)
         {
-            var job = await _context.JobOrders.FindAsync(id);
+            var job = await _context.JobOrders
+                .Include(j => j.JobProgresses)
+                .FirstOrDefaultAsync(j => j.JobId == id);
             if (job == null) throw new AppException("Không tìm thấy lệnh.", System.Net.HttpStatusCode.NotFound);
 
             if (job.JobType == JobOrderType.GATEIN && job.Status != JobOrderStatus.GATE_CHECKED)
@@ -119,7 +130,14 @@ namespace CWMS_API.Controllers
             try
             {
                 job.CompletedAt = DateTime.UtcNow;
-                job.Status = JobOrderStatus.COMPLETED;
+
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = id,
+                    Status = JobOrderStatus.COMPLETED,
+                    CompletedAt = job.CompletedAt.Value
+                });
 
                 if (job.JobType == JobOrderType.GATEIN)
                 {
@@ -180,11 +198,6 @@ namespace CWMS_API.Controllers
                     });
                 }
 
-                var container = await _context.Containers.FirstOrDefaultAsync(c => c.IsoCode == job.IsoCode);
-                if (container != null)
-                {
-                    container.State = "STACKED";
-                }
 
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
@@ -195,8 +208,8 @@ namespace CWMS_API.Controllers
                 throw;
             }
 
-            await NotifyJobUpdate(job.JobId, job.Status, "Completed", job.DriverId);
-            return Ok(new { message = "RTG đã xếp container vào vị trí. Lệnh hoàn thành.", status = job.Status });
+            await NotifyJobUpdate(job.JobId, JobOrderStatus.COMPLETED, "Completed", job.DriverId);
+            return Ok(new { message = "RTG đã xếp container vào vị trí. Lệnh hoàn thành.", status = JobOrderStatus.COMPLETED });
         }
         /// <summary>
         /// Giả lập Gatekeeper xác nhận container ra khỏi cảng (GATEOUT: YARD_CHECKED → COMPLETED)
@@ -204,7 +217,9 @@ namespace CWMS_API.Controllers
         [HttpPost("{id}/gateout-confirm")]
         public async Task<IActionResult> GateOutConfirm(Guid id)
         {
-            var job = await _context.JobOrders.FindAsync(id);
+            var job = await _context.JobOrders
+                .Include(j => j.JobProgresses)
+                .FirstOrDefaultAsync(j => j.JobId == id);
             if (job == null) throw new AppException("Không tìm thấy lệnh.", System.Net.HttpStatusCode.NotFound);
 
             if (job.JobType != JobOrderType.GATEOUT)
@@ -217,7 +232,14 @@ namespace CWMS_API.Controllers
             try
             {
                 job.CompletedAt = DateTime.UtcNow;
-                job.Status = JobOrderStatus.COMPLETED;
+
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = id,
+                    Status = JobOrderStatus.COMPLETED,
+                    CompletedAt = job.CompletedAt.Value
+                });
 
                 // Ledger và Container đã được cập nhật ở bước YardConfirm rồi
                 await _context.SaveChangesAsync();
@@ -229,8 +251,8 @@ namespace CWMS_API.Controllers
                 throw;
             }
 
-            await NotifyJobUpdate(job.JobId, job.Status, "Completed", job.DriverId);
-            return Ok(new { message = "Xác nhận ra cổng thành công. Lệnh xuất bãi hoàn thành.", status = job.Status });
+            await NotifyJobUpdate(job.JobId, JobOrderStatus.COMPLETED, "Completed", job.DriverId);
+            return Ok(new { message = "Xác nhận ra cổng thành công. Lệnh xuất bãi hoàn thành.", status = JobOrderStatus.COMPLETED });
         }
     }
 }

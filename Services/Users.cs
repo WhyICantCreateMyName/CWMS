@@ -48,22 +48,43 @@ namespace CWMS_API.Services
             await _context.SaveChangesAsync();
         }
 
-        public async Task<(int total, List<User> items)> GetUsersAsync(int page, int limit, string? keyword, string? status)
+        public async Task<(int total, List<User> items)> GetUsersAsync(int page, int limit, string? keyword, string? status, int? roleId = null, bool? hasVehicle = null)
         {
             if (page < 1) page = 1;
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var query = _context.Users.Include(u => u.Role).AsQueryable();
+            var query = _context.Users.Include(u => u.Role).Include(u => u.DriverProfile).ThenInclude(d => d!.Vehicle).AsQueryable();
 
             if (!string.IsNullOrEmpty(keyword))
             {
-                query = query.Where(u => u.Username.Contains(keyword) || u.FullName.Contains(keyword) || u.Email.Contains(keyword));
+                query = query.Where(u =>
+                    EF.Functions.ILike(EF.Functions.Unaccent(u.Username), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    EF.Functions.ILike(EF.Functions.Unaccent(u.FullName), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    EF.Functions.ILike(EF.Functions.Unaccent(u.Email), "%" + EF.Functions.Unaccent(keyword) + "%")
+                );
             }
 
             if (!string.IsNullOrEmpty(status))
             {
                 query = query.Where(u => u.Status == status);
+            }
+
+            if (roleId.HasValue)
+            {
+                query = query.Where(u => u.RoleId == roleId.Value);
+            }
+
+            if (hasVehicle.HasValue)
+            {
+                if (hasVehicle.Value)
+                {
+                    query = query.Where(u => u.DriverProfile != null && u.DriverProfile.Vehicle != null);
+                }
+                else
+                {
+                    query = query.Where(u => u.DriverProfile == null || u.DriverProfile.Vehicle == null);
+                }
             }
 
             var total = await query.CountAsync();
@@ -124,7 +145,6 @@ namespace CWMS_API.Services
                 user.Email = updatedUser.Email;
             }
             if (updatedUser.Phone != null) user.Phone = updatedUser.Phone;
-            if (updatedUser.LicenseClass != null) user.LicenseClass = updatedUser.LicenseClass;
             if (statusToUpdate != null) user.Status = statusToUpdate;
             if (updatedUser.RoleId > 0) user.RoleId = updatedUser.RoleId;
 

@@ -4,16 +4,18 @@ namespace CWMS_API.Models
     {
         public const string PENDING = "PENDING";             // Chờ nhận lệnh
         public const string IN_PROGRESS = "IN_PROGRESS";     // Đang thực hiện (Tài xế đang di chuyển)
+        public const string PICKED_UP = "PICKED_UP";         // Đã lấy container
         public const string GATE_CHECKED = "GATE_CHECKED";   // Đã qua cổng (Dùng cho GATEIN: Gatekeeper xác nhận -> Chạy cấp vị trí bãi)
         public const string YARD_CHECKED = "YARD_CHECKED";   // Đã xác nhận tại bãi (Dùng cho GATEOUT: RTG cẩu lên xe)
         public const string COMPLETED = "COMPLETED";         // Đã hoàn thành (Bước cuối cùng của chuỗi hành động)
         public const string CANCELLED = "CANCELLED";         // Đã hủy
-        public static readonly string[] All = { PENDING, IN_PROGRESS, GATE_CHECKED, YARD_CHECKED, COMPLETED, CANCELLED };
+        public static readonly string[] All = { PENDING, IN_PROGRESS, PICKED_UP, GATE_CHECKED, YARD_CHECKED, COMPLETED, CANCELLED };
 
         /* 
          * STATE TRANSITION FLOW:
-         * 1. GATEIN (Nhập bãi): PENDING -> IN_PROGRESS -> GATE_CHECKED (Tại cổng, kích hoạt Slot Allocation) -> COMPLETED (Tại bãi, RTG xác nhận)
+         * 1. GATEIN (Nhập bãi): PENDING -> IN_PROGRESS -> PICKED_UP -> GATE_CHECKED (Tại cổng, kích hoạt Slot Allocation) -> COMPLETED (Tại bãi, RTG xác nhận)
          * 2. GATEOUT (Xuất bãi): PENDING -> IN_PROGRESS -> YARD_CHECKED (Tại bãi, RTG cẩu lên xe) -> COMPLETED (Gatekeeper xác nhận ở cổng)
+         * 3. GATEOUT (Vận chuyển bên thứ 3): PENDING (KHỞI TẠO LỆNH) -> IN_PROGRESS (TÀI XẾ ĐÃ CHECKIN VÀO BÃI LẤY CONTAINER) -> YARD_CHECKED (Tại bãi, RTG cẩu lên xe) -> COMPLETED (Gatekeeper xác nhận ở cổng)
          */
     }
 

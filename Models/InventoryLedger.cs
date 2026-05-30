@@ -23,7 +23,8 @@ public partial class InventoryLedger
 
     public string Status { get; set; } = null!;
 
-    public int? BlockedBay { get; set; }
+    /// <summary>true nếu container 45ft+ đã chiếm thêm 2 outer odd bay lân cận (e-3 và e+3)</summary>
+    public bool BlockedAround { get; set; }
 
     public string? OccupiedPos { get; set; }
 

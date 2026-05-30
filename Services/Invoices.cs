@@ -83,23 +83,37 @@ namespace CWMS_API.Services
 
             if (contract.InternalTransportFee > 0)
             {
-                int internalTrips = await _context.JobOrders
-                    .Include(j => j.Vehicle)
+                var internalJobs = await _context.JobOrders
+                    .Include(j => j.Driver)
+                        .ThenInclude(d => d!.Vehicle)
+                    .Include(j => j.JobProgresses)
                     .Where(j => j.IsoCode == ledger.IsoCode
-                             && j.Vehicle != null
-                             && j.Vehicle.IsInternal == true
-                             && j.Status == "COMPLETED")
-                    .CountAsync();
+                             && j.Driver != null
+                             && j.Driver.IsInternal == true
+                             && (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == "COMPLETED")
+                    .ToListAsync();
 
-                if (internalTrips > 0)
+                if (internalJobs.Count > 0)
                 {
+                    double totalDistance = 0;
+                    foreach (var j in internalJobs)
+                    {
+                        double dist;
+                        if (j.RouteDistanceM.HasValue && j.RouteDistanceM.Value > 0)
+                            dist = j.RouteDistanceM.Value / 1000.0;
+                        else
+                            dist = CalculateDistance(j.StartLat, j.StartLng, j.EndLat, j.EndLng);
+                        if (dist <= 0) dist = 10.0;
+                        totalDistance += dist;
+                    }
+
                     lines.Add(new
                     {
                         Type = "Transport_Internal",
-                        Name = $"Phí vận chuyển nội bộ ({internalTrips} chuyến)",
-                        Quantity = (decimal)internalTrips,
+                        Name = $"Phí vận chuyển nội bộ ({internalJobs.Count} chuyến, tổng {totalDistance:F1} Km)",
+                        Quantity = (decimal)totalDistance,
                         UnitPrice = contract.InternalTransportFee,
-                        Total = internalTrips * contract.InternalTransportFee
+                        Total = Math.Round((decimal)totalDistance * contract.InternalTransportFee, 2)
                     });
                 }
             }
@@ -318,6 +332,21 @@ namespace CWMS_API.Services
                     }
                 }
             }
+        }
+
+        private static double CalculateDistance(decimal? startLat, decimal? startLng, decimal? endLat, decimal? endLng)
+        {
+            if (!startLat.HasValue || !startLng.HasValue || !endLat.HasValue || !endLng.HasValue)
+                return 0;
+
+            double r = 6371;
+            double dLat = (double)(endLat.Value - startLat.Value) * Math.PI / 180;
+            double dLng = (double)(endLng.Value - startLng.Value) * Math.PI / 180;
+            double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                       Math.Cos((double)startLat.Value * Math.PI / 180) * Math.Cos((double)endLat.Value * Math.PI / 180) *
+                       Math.Sin(dLng / 2) * Math.Sin(dLng / 2);
+            double c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+            return r * c;
         }
     }
 }

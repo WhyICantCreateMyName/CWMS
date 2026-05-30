@@ -29,7 +29,7 @@ namespace CWMS_API.Services
             var query = _context.CargoTypes.AsQueryable();
 
             if (!string.IsNullOrEmpty(keyword))
-                query = query.Where(t => t.Type.Contains(keyword));
+                query = query.Where(t => EF.Functions.ILike(EF.Functions.Unaccent(t.Type), "%" + EF.Functions.Unaccent(keyword) + "%"));
 
             if (!string.IsNullOrEmpty(status))
                 query = query.Where(t => t.Status == status);

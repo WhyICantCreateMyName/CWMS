@@ -30,7 +30,10 @@ namespace CWMS_API.Services
 
             if (!string.IsNullOrEmpty(keyword))
             {
-                query = query.Where(c => c.ContractNumber.Contains(keyword) || c.Customer.CompanyName.Contains(keyword));
+                query = query.Where(c =>
+                    EF.Functions.ILike(EF.Functions.Unaccent(c.ContractNumber), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    EF.Functions.ILike(EF.Functions.Unaccent(c.Customer.CompanyName), "%" + EF.Functions.Unaccent(keyword) + "%")
+                );
             }
 
             if (customerId.HasValue)

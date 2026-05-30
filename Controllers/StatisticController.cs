@@ -124,7 +124,11 @@ namespace CWMS_API.Controllers
         public async Task<IActionResult> GetJobOrderStatistics()
         {
             var allJobStats = await _context.JobOrders
-                .Select(j => new { j.Status, j.JobType })
+                .Select(j => new 
+                { 
+                    Status = j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING", 
+                    j.JobType 
+                })
                 .ToListAsync();
 
             var summary = new
@@ -146,10 +150,13 @@ namespace CWMS_API.Controllers
             var recentPendingJobs = await _context.JobOrders
                 .Include(j => j.IsoCodeNavigation)
                 .Include(j => j.Driver)
-                .Include(j => j.Vehicle)
+                    .ThenInclude(d => d!.User)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.Vehicle)
                 .Include(j => j.Contract)
                 .Include(j => j.Block)
-                .Where(j => j.Status == "PENDING")
+                .Include(j => j.JobProgresses)
+                .Where(j => (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") == "PENDING")
                 .OrderByDescending(j => j.CreateAt)
                 .Take(8)
                 .ToListAsync();
@@ -180,21 +187,20 @@ namespace CWMS_API.Controllers
                     j.IsoCodeNavigation.IsoCode,
                     j.IsoCodeNavigation.SizeType,
                     j.IsoCodeNavigation.MaxPayload,
-                    j.IsoCodeNavigation.State,
                     j.IsoCodeNavigation.Status
                 },
                 Driver = j.Driver == null ? null : new
                 {
-                    j.Driver.UserId,
-                    j.Driver.FullName,
-                    j.Driver.Phone,
-                    j.Driver.LicenseClass
+                    j.Driver.DriverId,
+                    j.Driver.IsInternal,
+                    FullName = j.Driver.IsInternal ? j.Driver.User!.FullName : j.Driver.FullName,
+                    Phone = j.Driver.IsInternal ? j.Driver.User!.Phone : j.Driver.Phone,
                 },
-                Vehicle = j.Vehicle == null ? null : new
+                Vehicle = j.Driver?.Vehicle == null ? null : new
                 {
-                    j.Vehicle.VehicleId,
-                    j.Vehicle.LicensePlate,
-                    j.Vehicle.VehicleType
+                    j.Driver.Vehicle.VehicleId,
+                    j.Driver.Vehicle.LicensePlate,
+                    j.Driver.Vehicle.VehicleType
                 },
                 Contract = j.Contract == null ? null : new
                 {

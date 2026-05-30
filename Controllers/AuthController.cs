@@ -76,11 +76,20 @@ namespace CWMS_API.Controllers
                 user.FullName,
                 user.Email,
                 user.Phone,
-                user.LicenseClass,
                 user.Status,
                 user.CreateAt,
                 user.Role,
-                user.DeviceToken
+                user.DeviceToken,
+                DriverInfo = user.DriverProfile != null ? new
+                {
+                    user.DriverProfile.DriverId,
+                    user.DriverProfile.IsInternal,
+                    user.DriverProfile.UserId,
+                    user.DriverProfile.FullName,
+                    user.DriverProfile.Phone,
+                    user.DriverProfile.IdNumber,
+                    user.DriverProfile.VehicleId
+                } : null
             });
         }
 
@@ -105,11 +114,20 @@ namespace CWMS_API.Controllers
                         user.FullName,
                         user.Email,
                         user.Phone,
-                        user.LicenseClass,
                         user.Status,
                         user.CreateAt,
                         user.Role,
-                        DeviceToken = request.DeviceToken
+                        DeviceToken = request.DeviceToken,
+                        DriverInfo = user.DriverProfile != null ? new
+                        {
+                            user.DriverProfile.DriverId,
+                            user.DriverProfile.IsInternal,
+                            user.DriverProfile.UserId,
+                            user.DriverProfile.FullName,
+                            user.DriverProfile.Phone,
+                            user.DriverProfile.IdNumber,
+                            user.DriverProfile.VehicleId
+                        } : null
                     }
                 });
             }
@@ -136,10 +154,19 @@ namespace CWMS_API.Controllers
                     user.FullName,
                     user.Email,
                     user.Phone,
-                    user.LicenseClass,
                     user.Status,
                     user.CreateAt,
-                    user.Role
+                    user.Role,
+                    DriverInfo = user.DriverProfile != null ? new
+                    {
+                        user.DriverProfile.DriverId,
+                        user.DriverProfile.IsInternal,
+                        user.DriverProfile.UserId,
+                        user.DriverProfile.FullName,
+                        user.DriverProfile.Phone,
+                        user.DriverProfile.IdNumber,
+                        user.DriverProfile.VehicleId
+                    } : null
                 }
             });
         }

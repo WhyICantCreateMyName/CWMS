@@ -30,7 +30,10 @@ namespace CWMS_API.Services
 
             if (!string.IsNullOrEmpty(keyword))
             {
-                query = query.Where(v => v.LicensePlate.Contains(keyword) || v.VehicleType.Contains(keyword));
+                query = query.Where(v =>
+                    EF.Functions.ILike(EF.Functions.Unaccent(v.LicensePlate), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    EF.Functions.ILike(EF.Functions.Unaccent(v.VehicleType), "%" + EF.Functions.Unaccent(keyword) + "%")
+                );
             }
 
             if (!string.IsNullOrEmpty(status))
@@ -40,6 +43,8 @@ namespace CWMS_API.Services
 
             var total = await query.CountAsync();
             var items = await query
+                .Include(v => v.Driver)
+                    .ThenInclude(d => d!.User)
                 .OrderByDescending(v => v.CreateAt)
                 .Skip((page - 1) * limit)
                 .Take(limit)
@@ -50,7 +55,10 @@ namespace CWMS_API.Services
 
         public async Task<Vehicle> GetVehicleByIdAsync(int id)
         {
-            var vehicle = await _context.Vehicles.FindAsync(id);
+            var vehicle = await _context.Vehicles
+                .Include(v => v.Driver)
+                    .ThenInclude(d => d!.User)
+                .FirstOrDefaultAsync(v => v.VehicleId == id);
             if (vehicle == null)
             {
                 throw new AppException("Không tìm thấy thông tin phương tiện.", System.Net.HttpStatusCode.NotFound);
@@ -78,7 +86,6 @@ namespace CWMS_API.Services
 
             if (updatedVehicle.LicensePlate != null) vehicle.LicensePlate = updatedVehicle.LicensePlate;
             if (updatedVehicle.VehicleType != null) vehicle.VehicleType = updatedVehicle.VehicleType;
-            if (updatedVehicle.IsInternal.HasValue) vehicle.IsInternal = updatedVehicle.IsInternal.Value;
             if (updatedVehicle.Status != null) vehicle.Status = updatedVehicle.Status;
 
             await _context.SaveChangesAsync();
@@ -92,8 +99,12 @@ namespace CWMS_API.Services
                 throw new AppException("Không tìm thấy thông tin phương tiện.", System.Net.HttpStatusCode.NotFound);
             }
 
-            // Logic sync from sp_delete_vehicle:
-            bool hasJobs = await _context.JobOrders.AnyAsync(j => j.VehicleId == id);
+            // Tìm xem xe này có gắn với một driver đang có lệnh công việc không
+            bool hasJobs = await _context.Drivers
+                .Where(d => d.VehicleId == id)
+                .AnyAsync(d => d.JobOrders.Any(j =>
+                    (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") != "COMPLETED" &&
+                    (j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING") != "CANCELLED"));
             if (hasJobs)
             {
                 throw new AppException("Không thể xóa phương tiện này vì đã được sử dụng trong các lệnh công việc.", System.Net.HttpStatusCode.BadRequest);

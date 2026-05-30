@@ -64,7 +64,7 @@ namespace CWMS_API.Services
                 _logger.LogError(ex, "Failed to send invoice email to {Email}", toEmail);
             }
         }
-        public async Task SendVerificationCodeEmailAsync(string toEmail, string customerName, string verificationCode, string isoCode)
+        public async Task SendAuthorizeLinkEmailAsync(string toEmail, string customerName, string authorizeUrl, string isoCode)
         {
             try
             {
@@ -76,59 +76,36 @@ namespace CWMS_API.Services
 
                 if (string.IsNullOrEmpty(smtpUser) || string.IsNullOrEmpty(smtpPass))
                 {
-                    _logger.LogWarning("Email settings are not configured. Skipping verification email for {Code}", verificationCode);
+                    _logger.LogWarning("Email settings are not configured. Skipping authorize link email for {IsoCode}", isoCode);
                     return;
-                }
-
-                // Generate QR code PNG from the verification code
-                byte[] qrBytes;
-                using (var qrGenerator = new QRCoder.QRCodeGenerator())
-                {
-                    var qrData = qrGenerator.CreateQrCode(verificationCode, QRCoder.QRCodeGenerator.ECCLevel.Q);
-                    var qrCode = new QRCoder.PngByteQRCode(qrData);
-                    qrBytes = qrCode.GetGraphic(10);
                 }
 
                 var mailMessage = new MailMessage
                 {
                     From = new MailAddress(fromEmail!, "CWMS Dispatching"),
-                    Subject = $"[CWMS] Mã Xác Nhận Vận Chuyển Container {isoCode}",
+                    Subject = $"[CWMS] Link Ủy Quyền Tài Xế - Container {isoCode}",
+                    Body = $@"
+                        <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.08);'>
+                            <h2 style='color: #0056b3; margin-top: 0;'>Lệnh Vận Chuyển Container — Ủy Quyền Tài Xế</h2>
+                            <hr style='border: 0; border-top: 1px solid #e2e8f0; margin-bottom: 20px;'/>
+                            <p>Kính gửi quý khách hàng <strong>{customerName}</strong>,</p>
+                            <p>Lệnh điều động phương tiện cho container <strong style='color:#0056b3;'>{isoCode}</strong> của quý khách đã được tạo thành công trên hệ thống CWMS.</p>
+                            <p>Quý khách vui lòng <strong>chuyển đường link bên dưới cho tài xế bên thứ ba</strong> để họ đăng ký thông tin trước khi vào cổng:</p>
+
+                            <div style='background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 20px; margin: 24px 0; text-align: center;'>
+                                <p style='margin: 0 0 12px 0; color: #1e40af; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;'>LINK ỦY QUYỀN TÀI XẾ</p>
+                                <a href='{authorizeUrl}' style='display: inline-block; background-color: #0056b3; color: white; text-decoration: none; padding: 12px 28px; border-radius: 8px; font-size: 15px; font-weight: bold;'>
+                                    Truy cập trang khai báo thông tin
+                                </a>
+                                <p style='margin: 16px 0 0 0; font-size: 12px; color: #6b7280; word-break: break-all;'>{authorizeUrl}</p>
+                            </div>
+
+                            <p><em>⚠️ Tài xế cần truy cập link trên, điền đầy đủ thông tin cá nhân và phương tiện trước khi đến cổng. Link chỉ sử dụng được <strong>một lần</strong>.</em></p>
+                            <hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;'/>
+                            <p style='color: #64748b; font-size: 13px; margin: 0;'>Đây là email tự động từ hệ thống quản lý cảng CWMS. Vui lòng không trả lời thư này.</p>
+                        </div>",
                     IsBodyHtml = true
                 };
-
-                // Embed QR image as inline attachment
-                var qrStream = new MemoryStream(qrBytes);
-                var qrAttachment = new Attachment(qrStream, "qrcode.png", "image/png");
-                qrAttachment.ContentId = "qrcode";
-                qrAttachment.ContentDisposition.Inline = true;
-                qrAttachment.ContentDisposition.DispositionType = System.Net.Mime.DispositionTypeNames.Inline;
-                mailMessage.Attachments.Add(qrAttachment);
-
-                mailMessage.Body = $@"
-                    <h3>Kính gửi khách hàng {customerName},</h3>
-                    <p>Lệnh điều động xe cho container <strong>{isoCode}</strong> của quý khách đã được tạo thành công trên hệ thống CWMS.</p>
-                    <p>Quý khách vui lòng gửi thông tin này cho nhà xe hoặc tài xế để xuất trình tại Cổng khi vào bãi:</p>
-
-                    <table style='border-collapse:collapse; margin:20px 0;'>
-                        <tr>
-                            <td style='padding-right:30px; vertical-align:top;'>
-                                <p style='margin:0 0 8px 0; color:#555; font-size:13px;'>MÃ XÁC NHẬN (nhập tay)</p>
-                                <div style='background-color:#f4f4f4; padding:15px 25px; border-radius:8px; text-align:center;'>
-                                    <h2 style='color:#0056b3; letter-spacing:3px; margin:0; font-family:monospace;'>{verificationCode}</h2>
-                                </div>
-                            </td>
-                            <td style='vertical-align:top;'>
-                                <p style='margin:0 0 8px 0; color:#555; font-size:13px;'>HOẶC QUÉT MÃ QR</p>
-                                <img src='cid:qrcode' width='160' height='160' style='display:block; border:1px solid #e2e8f0; border-radius:8px;' />
-                            </td>
-                        </tr>
-                    </table>
-
-                    <p><em>(Tài xế cung cấp mã hoặc cho bảo vệ quét QR tại cổng để xác nhận vào bãi)</em></p>
-                    <br/>
-                    <p>Trân trọng,</p>
-                    <p><strong>Đội ngũ vận hành CWMS</strong></p>";
-
                 mailMessage.To.Add(toEmail);
 
                 using var smtpClient = new SmtpClient(smtpHost, smtpPort)
@@ -138,11 +115,11 @@ namespace CWMS_API.Services
                 };
 
                 await smtpClient.SendMailAsync(mailMessage);
-                _logger.LogInformation("Verification code email sent successfully to {Email} for {Code}", toEmail, verificationCode);
+                _logger.LogInformation("Authorize link email sent successfully to {Email} for {IsoCode}", toEmail, isoCode);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to send verification email to {Email}", toEmail);
+                _logger.LogError(ex, "Failed to send authorize link email to {Email}", toEmail);
             }
         }
 

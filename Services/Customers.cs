@@ -29,7 +29,10 @@ namespace CWMS_API.Services
             var query = _context.Customers.AsQueryable();
 
             if (!string.IsNullOrEmpty(keyword))
-                query = query.Where(c => c.CompanyName.Contains(keyword) || c.TaxCode.Contains(keyword));
+                query = query.Where(c =>
+                    EF.Functions.ILike(EF.Functions.Unaccent(c.CompanyName), "%" + EF.Functions.Unaccent(keyword) + "%") ||
+                    EF.Functions.ILike(EF.Functions.Unaccent(c.TaxCode), "%" + EF.Functions.Unaccent(keyword) + "%")
+                );
 
             if (!string.IsNullOrEmpty(status))
                 query = query.Where(c => c.Status == status);

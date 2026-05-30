@@ -10,7 +10,6 @@ namespace CWMS_API.Controllers
     {
         public string IsoCode { get; set; } = string.Empty;
         public Guid? DriverId { get; set; }
-        public int? VehicleId { get; set; }
         public string JobType { get; set; } = string.Empty;
         public string? SizeType { get; set; }
         public decimal? MaxPayload { get; set; }
@@ -29,6 +28,7 @@ namespace CWMS_API.Controllers
         public decimal? EndLng { get; set; }
         public string? EndName { get; set; }
         public string? RouteGeometry { get; set; }
+        public double? RouteDistanceM { get; set; }
         public DateTime? StorageDeadline { get; set; }
     }
 
@@ -36,7 +36,6 @@ namespace CWMS_API.Controllers
     {
         public string? IsoCode { get; set; }
         public Guid? DriverId { get; set; }
-        public int? VehicleId { get; set; }
         public string? JobType { get; set; }
         public string? Status { get; set; }
         public string? EPodUrl { get; set; }
@@ -54,6 +53,7 @@ namespace CWMS_API.Controllers
         public decimal? EndLng { get; set; }
         public string? EndName { get; set; }
         public string? RouteGeometry { get; set; }
+        public double? RouteDistanceM { get; set; }
         public DateTime? StorageDeadline { get; set; }
     }
 
@@ -107,21 +107,22 @@ namespace CWMS_API.Controllers
                     j.IsoCodeNavigation.IsoCode,
                     j.IsoCodeNavigation.SizeType,
                     j.IsoCodeNavigation.MaxPayload,
-                    j.IsoCodeNavigation.State,
                     j.IsoCodeNavigation.Status
                 },
                 Driver = j.Driver == null ? null : new
                 {
-                    j.Driver.UserId,
-                    j.Driver.FullName,
-                    j.Driver.Phone,
-                    j.Driver.LicenseClass
+                    j.Driver.DriverId,
+                    j.Driver.IsInternal,
+                    FullName = j.Driver.IsInternal ? j.Driver.User!.FullName : j.Driver.FullName,
+                    Phone = j.Driver.IsInternal ? j.Driver.User!.Phone : j.Driver.Phone,
+                    IdNumber = j.Driver.IsInternal ? null : j.Driver.IdNumber,
+                    UserId = j.Driver.IsInternal ? j.Driver.UserId : null
                 },
-                Vehicle = j.Vehicle == null ? null : new
+                Vehicle = j.Driver?.Vehicle == null ? null : new
                 {
-                    j.Vehicle.VehicleId,
-                    j.Vehicle.LicensePlate,
-                    j.Vehicle.VehicleType
+                    j.Driver.Vehicle.VehicleId,
+                    j.Driver.Vehicle.LicensePlate,
+                    j.Driver.Vehicle.VehicleType
                 },
                 Contract = j.Contract == null ? null : new
                 {
@@ -132,7 +133,14 @@ namespace CWMS_API.Controllers
                 {
                     j.Block.BlockId,
                     j.Block.BlockName
-                }
+                },
+                JobProgresses = j.JobProgresses.Select(p => new
+                {
+                    p.ProgressId,
+                    p.JobId,
+                    p.Status,
+                    p.CompletedAt
+                }).OrderBy(p => p.CompletedAt).ToList()
             });
 
             return Ok(new { total, page, limit, data = formattedItems });
@@ -169,21 +177,22 @@ namespace CWMS_API.Controllers
                     jobOrder.IsoCodeNavigation.IsoCode,
                     jobOrder.IsoCodeNavigation.SizeType,
                     jobOrder.IsoCodeNavigation.MaxPayload,
-                    jobOrder.IsoCodeNavigation.State,
                     jobOrder.IsoCodeNavigation.Status
                 },
                 Driver = jobOrder.Driver == null ? null : new
                 {
-                    jobOrder.Driver.UserId,
-                    jobOrder.Driver.FullName,
-                    jobOrder.Driver.Phone,
-                    jobOrder.Driver.LicenseClass
+                    jobOrder.Driver.DriverId,
+                    jobOrder.Driver.IsInternal,
+                    FullName = jobOrder.Driver.IsInternal ? jobOrder.Driver.User!.FullName : jobOrder.Driver.FullName,
+                    Phone = jobOrder.Driver.IsInternal ? jobOrder.Driver.User!.Phone : jobOrder.Driver.Phone,
+                    IdNumber = jobOrder.Driver.IsInternal ? null : jobOrder.Driver.IdNumber,
+                    UserId = jobOrder.Driver.IsInternal ? jobOrder.Driver.UserId : null
                 },
-                Vehicle = jobOrder.Vehicle == null ? null : new
+                Vehicle = jobOrder.Driver?.Vehicle == null ? null : new
                 {
-                    jobOrder.Vehicle.VehicleId,
-                    jobOrder.Vehicle.LicensePlate,
-                    jobOrder.Vehicle.VehicleType
+                    jobOrder.Driver.Vehicle.VehicleId,
+                    jobOrder.Driver.Vehicle.LicensePlate,
+                    jobOrder.Driver.Vehicle.VehicleType
                 },
                 Contract = jobOrder.Contract == null ? null : new
                 {
@@ -194,7 +203,14 @@ namespace CWMS_API.Controllers
                 {
                     jobOrder.Block.BlockId,
                     jobOrder.Block.BlockName
-                }
+                },
+                JobProgresses = jobOrder.JobProgresses.Select(p => new
+                {
+                    p.ProgressId,
+                    p.JobId,
+                    p.Status,
+                    p.CompletedAt
+                }).OrderBy(p => p.CompletedAt).ToList()
             });
         }
 
@@ -212,7 +228,6 @@ namespace CWMS_API.Controllers
                 {
                     IsoCode = request.IsoCode,
                     DriverId = request.DriverId,
-                    VehicleId = request.VehicleId,
                     YardId = request.YardId,
                     BlockId = request.BlockId,
                     ContractId = request.ContractId,
@@ -227,7 +242,8 @@ namespace CWMS_API.Controllers
                     EndLat = request.EndLat,
                     EndLng = request.EndLng,
                     EndName = request.EndName,
-                    RouteGeometry = request.RouteGeometry
+                    RouteGeometry = request.RouteGeometry,
+                    RouteDistanceM = request.RouteDistanceM
                 };
 
                 var created = await _jobService.CreateJobOrderAsync(jobOrder, request.SizeType, request.MaxPayload, request.TareWeight);
@@ -253,7 +269,6 @@ namespace CWMS_API.Controllers
                 {
                     IsoCode = request.IsoCode,
                     DriverId = request.DriverId,
-                    VehicleId = request.VehicleId,
                     JobType = request.JobType,
                     YardId = request.YardId,
                     BlockId = request.BlockId,
@@ -269,7 +284,8 @@ namespace CWMS_API.Controllers
                     EndLat = request.EndLat,
                     EndLng = request.EndLng,
                     EndName = request.EndName,
-                    RouteGeometry = request.RouteGeometry
+                    RouteGeometry = request.RouteGeometry,
+                    RouteDistanceM = request.RouteDistanceM
                 };
 
                 await _jobService.UpdateJobOrderAsync(id, jobOrder);
@@ -293,6 +309,13 @@ namespace CWMS_API.Controllers
             return Ok(new { message = "Đã nhận lệnh thành công." });
         }
 
+        [HttpPatch("{id}/pickup")]
+        [Authorize(Roles = "Admin,Dispatcher,Driver")]
+        public async Task<IActionResult> PickUpJob(Guid id)
+        {
+            await _jobService.PickUpJobAsync(id);
+            return Ok(new { message = "Xác nhận đã lấy container thành công." });
+        }
         [HttpPatch("{id}/gate-check")]
         [Authorize(Roles = "Admin,Gatekeeper")]
         public async Task<IActionResult> GateCheck(Guid id)
@@ -329,6 +352,75 @@ namespace CWMS_API.Controllers
         {
             await _jobService.DeleteJobOrderAsync(id);
             return Ok(new { message = "Hủy lệnh công việc thành công" });
+        }
+
+        /// <summary>GET /job-order/authorize?code= — Tài xế T3 tra thông tin lệnh trước khi khai báo</summary>
+        [HttpGet("authorize")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetAuthorizeInfo([FromQuery] string code)
+        {
+            var job = await _jobService.GetJobByVerificationCodeAsync(code);
+
+            return Ok(new
+            {
+                job.JobId,
+                job.JobType,
+                job.IsoCode,
+                job.CargoWeight,
+                job.IsReefer,
+                Container = job.IsoCodeNavigation == null ? null : new
+                {
+                    job.IsoCodeNavigation.IsoCode,
+                    job.IsoCodeNavigation.SizeType,
+                    job.IsoCodeNavigation.MaxPayload
+                },
+                CompanyName = job.Contract?.Customer?.CompanyName,
+                YardName = job.Yard?.YardName,
+                VerificationCode = job.VerificationCode,
+                Status = job.JobProgresses
+                    .OrderByDescending(p => p.CompletedAt)
+                    .Select(p => p.Status)
+                    .FirstOrDefault() ?? "PENDING",
+                Driver = job.Driver == null ? null : new
+                {
+                    job.Driver.FullName,
+                    job.Driver.Phone,
+                    job.Driver.IdNumber,
+                    LicensePlate = job.Driver.Vehicle?.LicensePlate,
+                    VehicleType = job.Driver.Vehicle?.VehicleType
+                }
+            });
+        }
+
+        public class AuthorizeDriverRequest
+        {
+            public string Code { get; set; } = string.Empty;
+            public string FullName { get; set; } = string.Empty;
+            public string Phone { get; set; } = string.Empty;
+            public string IdNumber { get; set; } = string.Empty;
+            public string LicensePlate { get; set; } = string.Empty;
+            public string VehicleType { get; set; } = string.Empty;
+        }
+
+        /// <summary>POST /job-order/authorize — Tài xế T3 khai báo thông tin và gắn vào lệnh</summary>
+        [HttpPost("authorize")]
+        [AllowAnonymous]
+        public async Task<IActionResult> AuthorizeDriver([FromBody] AuthorizeDriverRequest request)
+        {
+            var job = await _jobService.AuthorizeDriverAsync(
+                request.Code,
+                request.FullName,
+                request.Phone,
+                request.IdNumber,
+                request.LicensePlate,
+                request.VehicleType);
+
+            return Ok(new
+            {
+                message = "Khai báo thông tin thành công. Tài xế đã được gắn vào lệnh vận chuyển.",
+                jobId = job.JobId,
+                isoCode = job.IsoCode
+            });
         }
     }
 }

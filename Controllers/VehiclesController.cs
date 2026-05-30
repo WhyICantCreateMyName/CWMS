@@ -12,14 +12,12 @@ namespace CWMS_API.Controllers
     {
         public string LicensePlate { get; set; } = string.Empty;
         public string VehicleType { get; set; } = string.Empty;
-        public bool IsInternal { get; set; }
     }
 
     public class UpdateVehicleRequest
     {
         public string? LicensePlate { get; set; }
         public string? VehicleType { get; set; }
-        public bool? IsInternal { get; set; }
         public string? Status { get; set; }
     }
 
@@ -49,8 +47,16 @@ namespace CWMS_API.Controllers
                 v.VehicleId,
                 v.LicensePlate,
                 v.VehicleType,
-                v.IsInternal,
-                v.Status
+                v.Status,
+                Driver = v.Driver == null ? null : new
+                {
+                    v.Driver.DriverId,
+                    v.Driver.IsInternal,
+                    FullName = v.Driver.IsInternal ? v.Driver.User!.FullName : v.Driver.FullName,
+                    Phone = v.Driver.IsInternal ? v.Driver.User!.Phone : v.Driver.Phone,
+                    UserId = v.Driver.UserId,
+                    Email = v.Driver.IsInternal ? v.Driver.User!.Email : null
+                }
             });
 
             return Ok(new { total, page, limit, data = formattedItems });
@@ -66,8 +72,16 @@ namespace CWMS_API.Controllers
                 vehicle.VehicleId,
                 vehicle.LicensePlate,
                 vehicle.VehicleType,
-                vehicle.IsInternal,
-                vehicle.Status
+                vehicle.Status,
+                Driver = vehicle.Driver == null ? null : new
+                {
+                    vehicle.Driver.DriverId,
+                    vehicle.Driver.IsInternal,
+                    FullName = vehicle.Driver.IsInternal ? vehicle.Driver.User!.FullName : vehicle.Driver.FullName,
+                    Phone = vehicle.Driver.IsInternal ? vehicle.Driver.User!.Phone : vehicle.Driver.Phone,
+                    UserId = vehicle.Driver.UserId,
+                    Email = vehicle.Driver.IsInternal ? vehicle.Driver.User!.Email : null
+                }
             });
         }
 
@@ -79,8 +93,7 @@ namespace CWMS_API.Controllers
                 var vehicle = new Vehicle
                 {
                     LicensePlate = request.LicensePlate,
-                    VehicleType = request.VehicleType,
-                    IsInternal = request.IsInternal
+                    VehicleType = request.VehicleType
                 };
 
                 var created = await _vehiclesService.CreateVehicleAsync(vehicle);
@@ -102,7 +115,6 @@ namespace CWMS_API.Controllers
                 {
                     LicensePlate = request.LicensePlate,
                     VehicleType = request.VehicleType,
-                    IsInternal = request.IsInternal,
                     Status = request.Status
                 };
 

@@ -29,6 +29,8 @@ public partial class DBContext : DbContext
 
     public virtual DbSet<InvoiceLine> InvoiceLines { get; set; }
 
+    public virtual DbSet<Driver> Drivers { get; set; }
+
     public virtual DbSet<JobOrder> JobOrders { get; set; }
 
     public virtual DbSet<Role> Roles { get; set; }
@@ -39,9 +41,50 @@ public partial class DBContext : DbContext
 
     public virtual DbSet<Yard> Yards { get; set; }
     public virtual DbSet<IotDevice> IotDevices { get; set; }
+    public virtual DbSet<JobProgress> JobProgresses { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Driver>(entity =>
+        {
+            entity.HasKey(e => e.DriverId).HasName("drivers_pkey");
+
+            entity.ToTable("drivers");
+
+            entity.Property(e => e.DriverId)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("driver_id");
+            entity.Property(e => e.IsInternal)
+                .HasDefaultValue(false)
+                .HasColumnName("is_internal");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.FullName)
+                .HasMaxLength(100)
+                .HasColumnName("full_name");
+            entity.Property(e => e.Phone)
+                .HasMaxLength(20)
+                .HasColumnName("phone");
+            entity.Property(e => e.IdNumber)
+                .HasMaxLength(20)
+                .HasColumnName("id_number");
+            entity.Property(e => e.VehicleId).HasColumnName("vehicle_id");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+
+            // Tài xế nội bộ → tài khoản user (nullable)
+            entity.HasOne(d => d.User)
+                .WithOne(u => u.DriverProfile)
+                .HasForeignKey<Driver>(d => d.UserId)
+                .HasConstraintName("drivers_user_id_fkey");
+
+            // Tài xế nội bộ → xe được giao (nullable, 1-1)
+            entity.HasOne(d => d.Vehicle)
+                .WithOne(v => v.Driver)
+                .HasForeignKey<Driver>(d => d.VehicleId)
+                .HasConstraintName("drivers_vehicle_id_fkey");
+        });
+
         modelBuilder.Entity<Block>(entity =>
         {
             entity.HasKey(e => e.BlockId).HasName("blocks_pkey");
@@ -147,9 +190,6 @@ public partial class DBContext : DbContext
             entity.Property(e => e.SizeType)
                 .HasMaxLength(10)
                 .HasColumnName("size_type");
-            entity.Property(e => e.State)
-                .HasMaxLength(20)
-                .HasColumnName("state");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .HasDefaultValueSql("'Active'::character varying")
@@ -263,7 +303,7 @@ public partial class DBContext : DbContext
                 .HasDefaultValueSql("gen_random_uuid()")
                 .HasColumnName("ledger_id");
             entity.Property(e => e.BlockId).HasColumnName("block_id");
-            entity.Property(e => e.BlockedBay).HasColumnName("blocked_bay");
+            entity.Property(e => e.BlockedAround).HasColumnName("blocked_around").HasDefaultValue(false);
             entity.Property(e => e.CargoWeight)
                 .HasPrecision(10, 2)
                 .HasColumnName("cargo_weight");
@@ -416,6 +456,8 @@ public partial class DBContext : DbContext
 
             entity.ToTable("job_orders");
 
+            entity.Navigation(e => e.JobProgresses).AutoInclude();
+
             entity.Property(e => e.JobId)
                 .HasDefaultValueSql("gen_random_uuid()")
                 .HasColumnName("job_id");
@@ -430,16 +472,11 @@ public partial class DBContext : DbContext
             entity.Property(e => e.JobType)
                 .HasMaxLength(20)
                 .HasColumnName("job_type");
-            entity.Property(e => e.Status)
-                .HasMaxLength(30)
-                .HasDefaultValueSql("'PENDING'::character varying")
-                .HasColumnName("status");
             entity.Property(e => e.YardId).HasColumnName("yard_id");
             entity.Property(e => e.BlockId).HasColumnName("block_id");
             entity.Property(e => e.CreateAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("create_at");
-            entity.Property(e => e.VehicleId).HasColumnName("vehicle_id");
             entity.Property(e => e.ContractId).HasColumnName("contract_id");
             entity.Property(e => e.TypeId).HasColumnName("type_id");
             entity.Property(e => e.CargoWeight)
@@ -473,6 +510,8 @@ public partial class DBContext : DbContext
                 .HasColumnName("end_name");
             entity.Property(e => e.RouteGeometry)
                 .HasColumnName("route_geometry");
+            entity.Property(e => e.RouteDistanceM)
+                .HasColumnName("route_distance_m");
             entity.Property(e => e.StorageDeadline)
                 .HasColumnName("storage_deadline");
 
@@ -480,6 +519,7 @@ public partial class DBContext : DbContext
                 .HasForeignKey(d => d.TypeId)
                 .HasConstraintName("job_orders_type_id_fkey");
 
+            // driver_id → drivers (supertype: nội bộ hoặc T3)
             entity.HasOne(d => d.Driver).WithMany(p => p.JobOrders)
                 .HasForeignKey(d => d.DriverId)
                 .HasConstraintName("job_orders_driver_id_fkey");
@@ -489,9 +529,6 @@ public partial class DBContext : DbContext
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("job_orders_iso_code_fkey");
 
-            entity.HasOne(d => d.Vehicle).WithMany(p => p.JobOrders)
-                .HasForeignKey(d => d.VehicleId)
-                .HasConstraintName("job_orders_vehicle_id_fkey");
 
             entity.HasOne(d => d.Yard).WithMany()
                 .HasForeignKey(d => d.YardId)
@@ -544,9 +581,6 @@ public partial class DBContext : DbContext
             entity.Property(e => e.FullName)
                 .HasMaxLength(100)
                 .HasColumnName("full_name");
-            entity.Property(e => e.LicenseClass)
-                .HasMaxLength(10)
-                .HasColumnName("license_class");
             entity.Property(e => e.PasswordHash)
                 .HasMaxLength(255)
                 .HasColumnName("password_hash");
@@ -580,9 +614,6 @@ public partial class DBContext : DbContext
             entity.HasIndex(e => e.LicensePlate, "vehicles_license_plate_key").IsUnique();
 
             entity.Property(e => e.VehicleId).HasColumnName("vehicle_id");
-            entity.Property(e => e.IsInternal)
-                .HasDefaultValue(true)
-                .HasColumnName("is_internal");
             entity.Property(e => e.LicensePlate)
                 .HasMaxLength(20)
                 .HasColumnName("license_plate");
@@ -596,6 +627,9 @@ public partial class DBContext : DbContext
             entity.Property(e => e.VehicleType)
                 .HasMaxLength(50)
                 .HasColumnName("vehicle_type");
+
+            // driver_id đã chuyển sang drivers.vehicle_id (FK đảo chiều)
+            // Vehicle không còn trực tiếp trỏ vào drivers
         });
 
         modelBuilder.Entity<Yard>(entity =>
@@ -643,6 +677,27 @@ public partial class DBContext : DbContext
             entity.HasOne(d => d.Container).WithMany()
                 .HasForeignKey(d => d.ContainerIsoCode)
                 .HasConstraintName("fk_iot_devices_container");
+        });
+
+        modelBuilder.Entity<JobProgress>(entity =>
+        {
+            entity.HasKey(e => e.ProgressId).HasName("job_progress_pkey");
+            entity.ToTable("job_progress");
+            entity.Property(e => e.ProgressId)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("progress_id");
+            entity.Property(e => e.JobId).HasColumnName("job_id");
+            entity.Property(e => e.Status)
+                .HasMaxLength(30)
+                .HasColumnName("status");
+            entity.Property(e => e.CompletedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("completed_at");
+
+            entity.HasOne(d => d.Job).WithMany(p => p.JobProgresses)
+                .HasForeignKey(d => d.JobId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("job_progress_job_id_fkey");
         });
 
         OnModelCreatingPartial(modelBuilder);

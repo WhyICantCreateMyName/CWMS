@@ -14,7 +14,6 @@ namespace CWMS_API.Controllers
         public string SizeType { get; set; } = string.Empty;
         public decimal TareWeight { get; set; }
         public decimal MaxPayload { get; set; }
-        public string? State { get; set; }
     }
 
     public class UpdateContainerRequest
@@ -22,7 +21,6 @@ namespace CWMS_API.Controllers
         public string? SizeType { get; set; }
         public decimal? TareWeight { get; set; }
         public decimal? MaxPayload { get; set; }
-        public string? State { get; set; }
         public string? Status { get; set; }
     }
 
@@ -43,10 +41,9 @@ namespace CWMS_API.Controllers
             [FromQuery] int page = 1,
             [FromQuery] int limit = 10,
             [FromQuery] string? keyword = null,
-            [FromQuery] string? state = null,
             [FromQuery] string? status = null)
         {
-            var (total, items) = await _containersService.GetContainersAsync(page, limit, keyword, state, status);
+            var (total, items) = await _containersService.GetContainersAsync(page, limit, keyword, status);
 
             var formattedItems = items.Select(c => new
             {
@@ -54,7 +51,6 @@ namespace CWMS_API.Controllers
                 c.SizeType,
                 c.TareWeight,
                 c.MaxPayload,
-                c.State,
                 c.Status
             });
 
@@ -72,7 +68,6 @@ namespace CWMS_API.Controllers
                 container.SizeType,
                 container.TareWeight,
                 container.MaxPayload,
-                container.State,
                 container.Status
             });
         }
@@ -87,8 +82,7 @@ namespace CWMS_API.Controllers
                     IsoCode = request.IsoCode,
                     SizeType = request.SizeType,
                     TareWeight = request.TareWeight,
-                    MaxPayload = request.MaxPayload,
-                    State = request.State
+                    MaxPayload = request.MaxPayload
                 };
 
                 await _containersService.CreateContainerAsync(container);
@@ -111,7 +105,6 @@ namespace CWMS_API.Controllers
                     SizeType = request.SizeType,
                     TareWeight = request.TareWeight ?? 0,
                     MaxPayload = request.MaxPayload ?? 0,
-                    State = request.State,
                     Status = request.Status
                 };
 
