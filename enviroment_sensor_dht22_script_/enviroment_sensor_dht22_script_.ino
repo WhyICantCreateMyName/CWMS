@@ -8,9 +8,9 @@
 // const char* ssid = "VietTheoGiayCho";
 // const char* password = "38450440";
 // const char* mqtt_server = "192.168.0.101";
-const char* ssid = "1.1.1.1";
-const char* password = "12345667";
-const char* mqtt_server = "10.107.127.227";
+const char* ssid = "Nguyen Duc Hoa";
+const char* password = "123456789";
+const char* mqtt_server = "10.245.63.227";
 
 #define DHTPIN 4
 #define DHTTYPE DHT22
