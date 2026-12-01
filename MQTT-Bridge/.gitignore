@@ -1,0 +1,10 @@
+# Dependency directories
+node_modules/
+
+# Local env files
+.env
+.env.*
+
+# Docker volume data
+mosquitto/data/
+mosquitto/log/
