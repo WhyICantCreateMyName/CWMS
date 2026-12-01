@@ -25,6 +25,8 @@ public partial class DBContext : DbContext
 
     public virtual DbSet<InventoryLedger> InventoryLedgers { get; set; }
 
+    public virtual DbSet<InventoryLedgerDetail> InventoryLedgerDetails { get; set; }
+
     public virtual DbSet<Invoice> Invoices { get; set; }
 
     public virtual DbSet<InvoiceLine> InvoiceLines { get; set; }
@@ -42,6 +44,7 @@ public partial class DBContext : DbContext
     public virtual DbSet<Yard> Yards { get; set; }
     public virtual DbSet<IotDevice> IotDevices { get; set; }
     public virtual DbSet<JobProgress> JobProgresses { get; set; }
+    public virtual DbSet<ContainerEir> ContainerEirs { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -74,7 +77,7 @@ public partial class DBContext : DbContext
 
             // Tài xế nội bộ → tài khoản user (nullable)
             entity.HasOne(d => d.User)
-                .WithOne(u => u.DriverProfile)
+                .WithOne(u => u.Driver)
                 .HasForeignKey<Driver>(d => d.UserId)
                 .HasConstraintName("drivers_user_id_fkey");
 
@@ -302,8 +305,6 @@ public partial class DBContext : DbContext
             entity.Property(e => e.LedgerId)
                 .HasDefaultValueSql("gen_random_uuid()")
                 .HasColumnName("ledger_id");
-            entity.Property(e => e.BlockId).HasColumnName("block_id");
-            entity.Property(e => e.BlockedAround).HasColumnName("blocked_around").HasDefaultValue(false);
             entity.Property(e => e.CargoWeight)
                 .HasPrecision(10, 2)
                 .HasColumnName("cargo_weight");
@@ -313,26 +314,15 @@ public partial class DBContext : DbContext
             entity.Property(e => e.IsoCode)
                 .HasMaxLength(11)
                 .HasColumnName("iso_code");
-            entity.Property(e => e.OccupiedPos)
-                .HasColumnType("jsonb")
-                .HasColumnName("occupied_pos");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .HasColumnName("status");
-            entity.Property(e => e.YardId).HasColumnName("yard_id");
-            entity.Property(e => e.JobId).HasColumnName("job_id");
             entity.Property(e => e.TypeId).HasColumnName("type_id");
             entity.Property(e => e.StorageDeadline).HasColumnName("storage_deadline");
 
             entity.HasOne(d => d.Type).WithMany(p => p.InventoryLedgers)
                 .HasForeignKey(d => d.TypeId)
                 .HasConstraintName("inventory_ledger_type_id_fkey");
-
-
-            entity.HasOne(d => d.Block).WithMany(p => p.InventoryLedgers)
-                .HasForeignKey(d => d.BlockId)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("inventory_ledger_block_id_fkey");
 
             entity.HasOne(d => d.Contract).WithMany(p => p.InventoryLedgers)
                 .HasForeignKey(d => d.ContractId)
@@ -347,15 +337,51 @@ public partial class DBContext : DbContext
             entity.Property(e => e.IsReefer)
                 .HasDefaultValue(false)
                 .HasColumnName("is_reefer");
+        });
 
-            entity.HasOne(d => d.Yard).WithMany()
-                .HasForeignKey(d => d.YardId)
-                .HasConstraintName("inventory_ledger_yard_id_fkey");
+        modelBuilder.Entity<InventoryLedgerDetail>(entity =>
+        {
+            entity.HasKey(e => e.DetailId).HasName("inventory_ledger_details_pkey");
+
+            entity.ToTable("inventory_ledger_details");
+
+            entity.Property(e => e.DetailId)
+                .HasDefaultValueSql("gen_random_uuid()")
+                .HasColumnName("detail_id");
+            entity.Property(e => e.LedgerId).HasColumnName("ledger_id");
+            entity.Property(e => e.BlockId).HasColumnName("block_id");
+            entity.Property(e => e.OccupiedPos)
+                .HasColumnType("jsonb")
+                .HasColumnName("occupied_pos");
+            entity.Property(e => e.BlockedAround)
+                .HasDefaultValue(false)
+                .HasColumnName("blocked_around");
+            entity.Property(e => e.JobId).HasColumnName("job_id");
+            entity.Property(e => e.StartTime)
+                .HasDefaultValueSql("timezone('utc', now())")
+                .HasColumnName("start_time");
+            entity.Property(e => e.EndTime).HasColumnName("end_time");
+            entity.Property(e => e.Status)
+                .HasMaxLength(20)
+                .HasDefaultValueSql("'ACTIVE'::character varying")
+                .HasColumnName("status");
+
+            entity.HasOne(d => d.Ledger).WithMany(p => p.LedgerDetails)
+                .HasForeignKey(d => d.LedgerId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("inventory_ledger_details_ledger_id_fkey");
+
+            entity.HasOne(d => d.Block).WithMany(p => p.LedgerDetails)
+                .HasForeignKey(d => d.BlockId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("inventory_ledger_details_block_id_fkey");
+
 
             entity.HasOne(d => d.Job).WithMany()
                 .HasForeignKey(d => d.JobId)
-                .HasConstraintName("inventory_ledger_job_id_fkey");
+                .HasConstraintName("inventory_ledger_details_job_id_fkey");
         });
+
 
         modelBuilder.Entity<Invoice>(entity =>
         {
@@ -372,7 +398,6 @@ public partial class DBContext : DbContext
             entity.Property(e => e.CreateAt)
                 .HasDefaultValueSql("now()")
                 .HasColumnName("create_at");
-            entity.Property(e => e.CustomerId).HasColumnName("customer_id");
             entity.Property(e => e.DueDate).HasColumnName("due_date");
             entity.Property(e => e.InvoiceNumber)
                 .HasMaxLength(50)
@@ -407,11 +432,6 @@ public partial class DBContext : DbContext
                 .HasForeignKey(d => d.ContractId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("invoices_contract_id_fkey");
-
-            entity.HasOne(d => d.Customer).WithMany(p => p.Invoices)
-                .HasForeignKey(d => d.CustomerId)
-                .OnDelete(DeleteBehavior.ClientSetNull)
-                .HasConstraintName("invoices_customer_id_fkey");
         });
 
         modelBuilder.Entity<InvoiceLine>(entity =>
@@ -698,6 +718,32 @@ public partial class DBContext : DbContext
                 .HasForeignKey(d => d.JobId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("job_progress_job_id_fkey");
+        });
+
+        modelBuilder.Entity<ContainerEir>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("container_eirs_pkey");
+            entity.ToTable("container_eirs");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.IsoCode)
+                .HasMaxLength(50)
+                .HasColumnName("iso_code");
+            entity.Property(e => e.Description)
+                .HasColumnName("description");
+            entity.Property(e => e.DamageType)
+                .HasMaxLength(50)
+                .HasColumnName("damage_type");
+            entity.Property(e => e.ImageUrl)
+                .HasColumnName("image_url");
+            entity.Property(e => e.CreatedAt)
+                .HasDefaultValueSql("now()")
+                .HasColumnName("created_at");
+
+            entity.HasOne(d => d.Container).WithMany()
+                .HasForeignKey(d => d.IsoCode)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("container_eirs_iso_code_fkey");
         });
 
         OnModelCreatingPartial(modelBuilder);

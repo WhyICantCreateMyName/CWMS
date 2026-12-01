@@ -80,32 +80,44 @@ namespace CWMS_API.Services
 
             if (driverId.HasValue)
             {
-                await _hubContext.Clients.Group($"Driver_{driverId}").SendAsync("JobStatusChanged", payload);
+                var driver = await _context.Drivers.AsNoTracking().FirstOrDefaultAsync(d => d.DriverId == driverId.Value);
+                if (driver != null && driver.UserId.HasValue)
+                {
+                    await _hubContext.Clients.Group($"Driver_{driver.UserId.Value}").SendAsync("JobStatusChanged", payload);
+                }
             }
         }
 
         public async Task<(int total, List<JobOrder> items)> GetJobOrdersAsync(
             int page,
             int limit,
-            string? isoCode,
-            Guid? driverId,
-            string? status,
-            int? blockId)
+            string? keyword = null,
+            string? isoCode = null,
+            Guid? driverId = null,
+            string? status = null,
+            int? blockId = null)
         {
             if (page < 1) page = 1;
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var query = _context.JobOrders
-                .Include(j => j.IsoCodeNavigation)
-                .Include(j => j.Driver)
-                    .ThenInclude(d => d!.User)
-                .Include(j => j.Driver)
-                    .ThenInclude(d => d!.Vehicle)
-                .Include(j => j.Contract)
-                .Include(j => j.Block)
-                .Include(j => j.JobProgresses)
-                .AsQueryable();
+            var query = _context.JobOrders.AsNoTracking();
+
+            if (!string.IsNullOrEmpty(keyword))
+            {
+                var kw = keyword.Trim().ToLower();
+                query = query.Where(j =>
+                    j.IsoCode.ToLower().Contains(kw) ||
+                    (j.Driver != null && (
+                        (j.Driver.IsInternal && j.Driver.User != null && j.Driver.User.FullName.ToLower().Contains(kw)) ||
+                        (!j.Driver.IsInternal && j.Driver.FullName != null && j.Driver.FullName.ToLower().Contains(kw))
+                    )) ||
+                    (j.Driver != null && j.Driver.Vehicle != null && j.Driver.Vehicle.LicensePlate.ToLower().Contains(kw)) ||
+                    (j.Yard != null && j.Yard.YardName.ToLower().Contains(kw)) ||
+                    (j.Block != null && j.Block.BlockName.ToLower().Contains(kw)) ||
+                    (j.Contract != null && j.Contract.ContractNumber.ToLower().Contains(kw))
+                );
+            }
 
             if (!string.IsNullOrEmpty(isoCode))
             {
@@ -117,12 +129,6 @@ namespace CWMS_API.Services
                 query = query.Where(j => j.DriverId == driverId);
             }
 
-            if (!string.IsNullOrEmpty(status))
-            {
-                var statuses = status.Split(',').Select(s => s.Trim().ToUpper()).ToList();
-                query = query.Where(j => statuses.Contains(j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING"));
-            }
-
             if (blockId.HasValue)
             {
                 query = query.Where(j => j.BlockId == blockId);
@@ -130,10 +136,31 @@ namespace CWMS_API.Services
 
             var total = await query.CountAsync();
             var items = await query
+                .Include(j => j.IsoCodeNavigation)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.User)
+                .Include(j => j.Driver)
+                    .ThenInclude(d => d!.Vehicle)
+                .Include(j => j.Contract)
+                .Include(j => j.Block)
+                .Include(j => j.Yard)
+                .Include(j => j.JobProgresses)
+                .AsSplitQuery()
                 .OrderByDescending(j => j.CreateAt)
-                .Skip((page - 1) * limit)
-                .Take(limit)
                 .ToListAsync();
+
+            if (!string.IsNullOrEmpty(status))
+            {
+                var allowedStatuses = status.Split(',').Select(s => s.Trim().ToUpperInvariant()).ToList();
+                items = items.Where(j =>
+                {
+                    var latestStatus = (j.JobProgresses?.OrderByDescending(p => p.CompletedAt).FirstOrDefault()?.Status ?? "PENDING").ToUpperInvariant();
+                    return allowedStatuses.Contains(latestStatus);
+                }).ToList();
+                total = items.Count;
+            }
+
+            items = items.Skip((page - 1) * limit).Take(limit).ToList();
 
             return (total, items);
         }
@@ -161,6 +188,22 @@ namespace CWMS_API.Services
 
         public async Task<JobOrder> CreateJobOrderAsync(JobOrder jobOrder, string? sizeType, decimal? maxPayload, decimal? tareWeight)
         {
+            var activeStatuses = new[] { JobOrderStatus.PENDING, JobOrderStatus.IN_PROGRESS, JobOrderStatus.PICKED_UP, JobOrderStatus.GATE_CHECKED };
+            var hasActiveJob = await _context.JobOrders.AnyAsync(j => j.IsoCode == jobOrder.IsoCode && activeStatuses.Contains(j.JobProgresses.OrderByDescending(p => p.CompletedAt).Select(p => p.Status).FirstOrDefault() ?? "PENDING"));
+            if (hasActiveJob)
+            {
+                throw new AppException("Container này đang có lệnh vận chuyển khác đang hoạt động.", System.Net.HttpStatusCode.BadRequest);
+            }
+
+            if (jobOrder.JobType == JobOrderType.GATEOUT)
+            {
+                var isInYard = await _context.InventoryLedgers.AnyAsync(l => l.IsoCode == jobOrder.IsoCode && l.Status == InventoryLedgerStatus.IN_YARD && l.GateOutTime == null);
+                if (!isInYard)
+                {
+                    throw new AppException("Container không có trong bãi, không thể tạo lệnh GATEOUT.", System.Net.HttpStatusCode.BadRequest);
+                }
+            }
+
             var container = await _context.Containers.FirstOrDefaultAsync(c => c.IsoCode == jobOrder.IsoCode);
             if (container == null)
             {
@@ -181,6 +224,7 @@ namespace CWMS_API.Services
                     throw new AppException("Không tìm thấy Container (chỉ tự động tạo đối với lệnh GateIn).", System.Net.HttpStatusCode.NotFound);
                 }
             }
+
 
             if (jobOrder.DriverId.HasValue && !await _context.Drivers.AnyAsync(d => d.DriverId == jobOrder.DriverId))
             {
@@ -341,7 +385,8 @@ namespace CWMS_API.Services
                 var suggestedSlot = await _yardPlanningService.GetOptimalSlot(
                     jobOrder.IsoCode,
                     jobOrder.CargoWeight ?? 0,
-                    jobOrder.YardId.Value
+                    jobOrder.YardId.Value,
+                    jobOrder.IsReefer
                 );
 
                 if (suggestedSlot != null)
@@ -373,20 +418,133 @@ namespace CWMS_API.Services
                 throw new AppException("Lệnh phải đang ở trạng thái IN_PROGRESS để xác nhận tại bãi.", System.Net.HttpStatusCode.BadRequest);
             }
 
-            _context.JobProgresses.Add(new JobProgress
+            using var transaction = await _context.Database.BeginTransactionAsync();
+            try
             {
-                ProgressId = Guid.NewGuid(),
-                JobId = id,
-                Status = JobOrderStatus.YARD_CHECKED,
-                CompletedAt = DateTime.UtcNow
-            });
-            await _context.SaveChangesAsync();
-            await NotifyJobUpdate(jobOrder.JobId, JobOrderStatus.YARD_CHECKED, "YardChecked", jobOrder.DriverId);
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = id,
+                    Status = JobOrderStatus.PICKED_UP,
+                    CompletedAt = DateTime.UtcNow
+                });
+
+                // GATEOUT shifting logic: lên lịch REPOSITION cho các container nằm trên container vừa bị gắp
+                if (jobOrder.JobType == JobOrderType.GATEOUT)
+                {
+                    var activeLedger = await _context.InventoryLedgers
+                        .Include(l => l.LedgerDetails)
+                        .FirstOrDefaultAsync(l => l.IsoCode == jobOrder.IsoCode && l.GateOutTime == null);
+
+                    var activeDetail = activeLedger?.LedgerDetails.FirstOrDefault(d => d.EndTime == null);
+                    if (activeDetail != null)
+                        await _yardPlanningService.ScheduleRepositionJobsAsync(activeDetail, jobOrder.YardId);
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                await NotifyJobUpdate(jobOrder.JobId, JobOrderStatus.PICKED_UP, "YardChecked", jobOrder.DriverId);
+            }
+            catch (Exception)
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+
+        public async Task<Guid?> GateCheckOutJobAsync(Guid id)
+        {
+            var jobOrder = await _context.JobOrders
+                .Include(j => j.JobProgresses)
+                .Include(j => j.Driver)
+                .FirstOrDefaultAsync(j => j.JobId == id);
+
+            if (jobOrder == null)
+            {
+                throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
+            }
+
+            if (jobOrder.JobType != JobOrderType.GATEOUT)
+            {
+                throw new AppException("Lệnh phải là lệnh GATEOUT để xác nhận ra cổng.", System.Net.HttpStatusCode.BadRequest);
+            }
+
+            if (jobOrder.Status != JobOrderStatus.PICKED_UP)
+            {
+                throw new AppException("Lệnh GATEOUT phải ở trạng thái PICKED_UP để xác nhận ra cổng.", System.Net.HttpStatusCode.BadRequest);
+            }
+
+            var now = DateTime.UtcNow;
+            Guid? exportedLedgerId = null;
+
+            using var transaction = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                if (jobOrder.Driver?.IsInternal == true)
+                {
+                    jobOrder.Status = JobOrderStatus.GATE_CHECKED;
+
+                    _context.JobProgresses.Add(new JobProgress
+                    {
+                        ProgressId = Guid.NewGuid(),
+                        JobId = id,
+                        Status = JobOrderStatus.GATE_CHECKED,
+                        CompletedAt = now
+                    });
+                }
+                else
+                {
+                    jobOrder.CompletedAt = now;
+                    jobOrder.Status = JobOrderStatus.COMPLETED;
+
+                    _context.JobProgresses.Add(new JobProgress
+                    {
+                        ProgressId = Guid.NewGuid(),
+                        JobId = id,
+                        Status = JobOrderStatus.COMPLETED,
+                        CompletedAt = now
+                    });
+                }
+
+                // Cả hai loại tài xế đều đóng sổ container rời bãi tại đây
+                var ledger = await _context.InventoryLedgers
+                    .Include(l => l.LedgerDetails)
+                    .FirstOrDefaultAsync(l => l.IsoCode == jobOrder.IsoCode && l.GateOutTime == null);
+
+                if (ledger != null)
+                {
+                    ledger.GateOutTime = now;
+                    ledger.Status = InventoryLedgerStatus.EXPORTED;
+                    exportedLedgerId = ledger.LedgerId;
+
+                    var activeDetail = ledger.LedgerDetails.FirstOrDefault(d => d.EndTime == null);
+                    if (activeDetail != null)
+                    {
+                        activeDetail.EndTime = now;
+                        activeDetail.Status = "EXPORTED";
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+
+            await NotifyJobUpdate(jobOrder.JobId, jobOrder.Status, "GateCheckedOut", jobOrder.DriverId);
+            return exportedLedgerId;
         }
 
         public async Task<Guid?> CompleteJobAsync(Guid id)
         {
-            var jobOrder = await _context.JobOrders.Include(j => j.JobProgresses).FirstOrDefaultAsync(j => j.JobId == id);
+            var jobOrder = await _context.JobOrders
+                .Include(j => j.JobProgresses)
+                .Include(j => j.Driver)
+                .FirstOrDefaultAsync(j => j.JobId == id);
+
             if (jobOrder == null)
             {
                 throw new AppException("Không tìm thấy lệnh công việc.", System.Net.HttpStatusCode.NotFound);
@@ -394,8 +552,21 @@ namespace CWMS_API.Services
 
             if (jobOrder.JobType == JobOrderType.GATEIN && jobOrder.Status != JobOrderStatus.GATE_CHECKED)
                 throw new AppException("Lệnh GATEIN phải đi qua cổng (GATE_CHECKED) trước khi hoàn thành.", System.Net.HttpStatusCode.BadRequest);
-            if (jobOrder.JobType == JobOrderType.GATEOUT && jobOrder.Status != JobOrderStatus.YARD_CHECKED)
-                throw new AppException("Lệnh GATEOUT phải được gắp ở bãi (YARD_CHECKED) trước khi hoàn thành.", System.Net.HttpStatusCode.BadRequest);
+
+            if (jobOrder.JobType == JobOrderType.GATEOUT)
+            {
+                if (jobOrder.Driver?.IsInternal == true)
+                {
+                    if (jobOrder.Status != JobOrderStatus.GATE_CHECKED)
+                        throw new AppException("Lệnh GATEOUT của tài xế nội bộ phải đi qua cổng (GATE_CHECKED) trước khi hoàn thành.", System.Net.HttpStatusCode.BadRequest);
+                }
+                else
+                {
+                    if (jobOrder.Status != JobOrderStatus.PICKED_UP)
+                        throw new AppException("Lệnh GATEOUT phải được gắp ở bãi (PICKED_UP) trước khi hoàn thành.", System.Net.HttpStatusCode.BadRequest);
+                }
+            }
+
             if (jobOrder.Status == JobOrderStatus.COMPLETED)
                 throw new AppException("Lệnh đã hoàn thành rồi.", System.Net.HttpStatusCode.BadRequest);
 
@@ -428,62 +599,75 @@ namespace CWMS_API.Services
                     bool gateinIs45ft = gateinContainer?.SizeType != null
                         && ContainerIsoMapping.LengthMap.GetValueOrDefault(char.ToUpperInvariant(gateinContainer.SizeType[0]), 20) >= 45;
 
-                    _context.InventoryLedgers.Add(new InventoryLedger
+                    var newLedger = new InventoryLedger
                     {
                         LedgerId = Guid.NewGuid(),
                         IsoCode = jobOrder.IsoCode,
-                        BlockId = jobOrder.BlockId.Value,
-                        YardId = jobOrder.YardId,
                         ContractId = jobOrder.ContractId.Value,
                         JobId = jobOrder.JobId,
-                        OccupiedPos = jobOrder.OccupiedPos,
                         CargoWeight = jobOrder.CargoWeight ?? 0m,
                         IsReefer = jobOrder.IsReefer,
                         TypeId = jobOrder.TypeId,
                         GateInTime = now,
                         Status = InventoryLedgerStatus.IN_YARD,
-                        StorageDeadline = jobOrder.StorageDeadline,
-                        BlockedAround = gateinIs45ft
+                        StorageDeadline = jobOrder.StorageDeadline
+                    };
+                    _context.InventoryLedgers.Add(newLedger);
+                    exportedLedgerId = newLedger.LedgerId;
+
+                    _context.InventoryLedgerDetails.Add(new InventoryLedgerDetail
+                    {
+                        DetailId = Guid.NewGuid(),
+                        LedgerId = newLedger.LedgerId,
+                        BlockId = jobOrder.BlockId.Value,
+                        YardId = jobOrder.YardId,
+                        OccupiedPos = jobOrder.OccupiedPos,
+                        BlockedAround = gateinIs45ft,
+                        JobId = jobOrder.JobId,
+                        StartTime = now,
+                        Status = "ACTIVE"
                     });
                 }
                 else if (jobOrder.JobType == JobOrderType.REPOSITION)
                 {
-                    var oldLedger = await _context.InventoryLedgers
+                    var activeLedger = await _context.InventoryLedgers
+                        .Include(l => l.LedgerDetails)
                         .FirstOrDefaultAsync(l => l.IsoCode == jobOrder.IsoCode && l.Status == InventoryLedgerStatus.IN_YARD);
 
-                    if (oldLedger != null)
+                    if (activeLedger != null)
                     {
-                        oldLedger.Status = InventoryLedgerStatus.MOVED;
-                        oldLedger.GateOutTime = now;
+                        var activeDetail = activeLedger.LedgerDetails.FirstOrDefault(d => d.EndTime == null);
+                        if (activeDetail != null)
+                        {
+                            activeDetail.EndTime = now;
+                            activeDetail.Status = "MOVED";
+                        }
+
+                        var repositionContainer = await _context.Containers
+                            .AsNoTracking()
+                            .Select(c => new { c.IsoCode, c.SizeType })
+                            .FirstOrDefaultAsync(c => c.IsoCode == jobOrder.IsoCode);
+                        bool repositionIs45ft = repositionContainer?.SizeType != null
+                            && ContainerIsoMapping.LengthMap.GetValueOrDefault(char.ToUpperInvariant(repositionContainer.SizeType[0]), 20) >= 45;
+
+                        _context.InventoryLedgerDetails.Add(new InventoryLedgerDetail
+                        {
+                            DetailId = Guid.NewGuid(),
+                            LedgerId = activeLedger.LedgerId,
+                            BlockId = jobOrder.BlockId ?? 0,
+                            YardId = jobOrder.YardId,
+                            OccupiedPos = jobOrder.OccupiedPos,
+                            BlockedAround = repositionIs45ft,
+                            JobId = jobOrder.JobId,
+                            StartTime = now,
+                            Status = "ACTIVE"
+                        });
                     }
-
-                    var repositionContainer = await _context.Containers
-                        .AsNoTracking()
-                        .Select(c => new { c.IsoCode, c.SizeType })
-                        .FirstOrDefaultAsync(c => c.IsoCode == jobOrder.IsoCode);
-                    bool repositionIs45ft = repositionContainer?.SizeType != null
-                        && ContainerIsoMapping.LengthMap.GetValueOrDefault(char.ToUpperInvariant(repositionContainer.SizeType[0]), 20) >= 45;
-
-                    _context.InventoryLedgers.Add(new InventoryLedger
-                    {
-                        LedgerId = Guid.NewGuid(),
-                        IsoCode = jobOrder.IsoCode,
-                        BlockId = jobOrder.BlockId ?? 0,
-                        YardId = jobOrder.YardId,
-                        ContractId = oldLedger?.ContractId ?? jobOrder.ContractId ?? Guid.Empty,
-                        JobId = jobOrder.JobId,
-                        OccupiedPos = jobOrder.OccupiedPos,
-                        CargoWeight = oldLedger?.CargoWeight ?? jobOrder.CargoWeight ?? 0m,
-                        IsReefer = oldLedger?.IsReefer ?? jobOrder.IsReefer,
-                        TypeId = oldLedger?.TypeId ?? jobOrder.TypeId,
-                        GateInTime = now,
-                        Status = InventoryLedgerStatus.IN_YARD,
-                        BlockedAround = repositionIs45ft
-                    });
                 }
                 else if (jobOrder.JobType == JobOrderType.GATEOUT)
                 {
                     var ledger = await _context.InventoryLedgers
+                        .Include(l => l.LedgerDetails)
                         .FirstOrDefaultAsync(l => l.IsoCode == jobOrder.IsoCode && l.GateOutTime == null);
 
                     if (ledger != null)
@@ -491,6 +675,13 @@ namespace CWMS_API.Services
                         ledger.GateOutTime = now;
                         ledger.Status = InventoryLedgerStatus.EXPORTED;
                         exportedLedgerId = ledger.LedgerId;
+
+                        var activeDetail = ledger.LedgerDetails.FirstOrDefault(d => d.EndTime == null);
+                        if (activeDetail != null)
+                        {
+                            activeDetail.EndTime = now;
+                            activeDetail.Status = "EXPORTED";
+                        }
                     }
                 }
 
@@ -632,7 +823,8 @@ namespace CWMS_API.Services
                 var suggestedSlot = await _yardPlanningService.GetOptimalSlot(
                     job.IsoCode,
                     job.CargoWeight ?? 0,
-                    job.YardId.Value
+                    job.YardId.Value,
+                    job.IsReefer
                 );
 
                 if (suggestedSlot != null)
@@ -812,6 +1004,16 @@ namespace CWMS_API.Services
             await NotifyJobUpdate(job.JobId, job.Status, "DriverAuthorized", null);
 
             return job;
+        }
+
+        public async Task UpdateEPodUrlAsync(Guid id, string ePodUrl)
+        {
+            var jobOrder = await _context.JobOrders.FirstOrDefaultAsync(j => j.JobId == id);
+            if (jobOrder != null)
+            {
+                jobOrder.EPodUrl = ePodUrl;
+                await _context.SaveChangesAsync();
+            }
         }
     }
 }

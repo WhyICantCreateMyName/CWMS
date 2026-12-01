@@ -34,6 +34,31 @@ namespace CWMS_API.Utils
 
             return finalFileName;
         }
+
+        public static async Task<string> SaveBase64FileAsync(string base64Data, string folderName, string fileName)
+        {
+            if (string.IsNullOrEmpty(base64Data))
+                throw new ArgumentException("Invalid base64 data");
+
+            var folderPath = Path.Combine("E:\\DATN\\Image", folderName);
+
+            if (!Directory.Exists(folderPath))
+            {
+                Directory.CreateDirectory(folderPath);
+            }
+
+            var base64Pure = base64Data.Contains(";base64,")
+                ? base64Data.Split(";base64,")[1]
+                : base64Data;
+
+            var bytes = Convert.FromBase64String(base64Pure);
+            var filePath = Path.Combine(folderPath, fileName);
+
+            await File.WriteAllBytesAsync(filePath, bytes);
+
+            return fileName;
+        }
+
         public static bool DeleteFileAsync(string folderName, string fileName)
         {
             var filePath = Path.Combine("E:\\DATN\\Image", folderName, fileName);

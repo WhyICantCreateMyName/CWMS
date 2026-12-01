@@ -79,7 +79,7 @@ namespace CWMS_API.Controllers
         }
 
         /// <summary>
-        /// RTG xác nhận gắp container lên xe (GATEOUT: IN_PROGRESS → YARD_CHECKED)
+        /// RTG xác nhận gắp container lên xe (GATEOUT: IN_PROGRESS → PICKED_UP)
         /// </summary>
         [HttpPost("{id}/yard-confirm")]
         public async Task<IActionResult> YardConfirm(Guid id)
@@ -92,21 +92,101 @@ namespace CWMS_API.Controllers
             if (job.Status != JobOrderStatus.IN_PROGRESS)
                 throw new AppException($"Lệnh phải ở trạng thái IN_PROGRESS. Hiện tại: {job.Status}", System.Net.HttpStatusCode.BadRequest);
 
-            _context.JobProgresses.Add(new JobProgress
+            using var transaction = await _context.Database.BeginTransactionAsync();
+            try
             {
-                ProgressId = Guid.NewGuid(),
-                JobId = id,
-                Status = JobOrderStatus.YARD_CHECKED,
-                CompletedAt = DateTime.UtcNow
-            });
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = id,
+                    Status = JobOrderStatus.PICKED_UP,
+                    CompletedAt = DateTime.UtcNow
+                });
 
-            // Ghi chú: Ledger chỉ được đóng sổ (EXPORTED) khi container thực sự
-            // ra khỏi cổng bãi — tức là khi bảo vệ xác nhận qua POST /gate/check-out.
-            // KHÔNG đóng sổ ở đây để tránh conflict với luồng check-out.
+                // GATEOUT shifting logic: If container at tier T is picked up, containers stacked directly on top (tier > T) drop by 1 tier
+                if (job.JobType == JobOrderType.GATEOUT)
+                {
+                    var activeLedger = await _context.InventoryLedgers
+                        .Include(l => l.LedgerDetails)
+                        .FirstOrDefaultAsync(l => l.IsoCode == job.IsoCode && l.GateOutTime == null);
 
-            await _context.SaveChangesAsync();
-            await NotifyJobUpdate(job.JobId, JobOrderStatus.YARD_CHECKED, "YardChecked", job.DriverId);
-            return Ok(new { message = "RTG đã gắp container lên xe.", status = JobOrderStatus.YARD_CHECKED });
+                    var activeDetail = activeLedger?.LedgerDetails.FirstOrDefault(d => d.EndTime == null);
+                    if (activeDetail != null && !string.IsNullOrEmpty(activeDetail.OccupiedPos))
+                    {
+                        var pos = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(activeDetail.OccupiedPos, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                        if (pos != null)
+                        {
+                            int bay = pos.ContainsKey("Bay") ? pos["Bay"] : (pos.ContainsKey("bay") ? pos["bay"] : 0);
+                            int row = pos.ContainsKey("Row") ? pos["Row"] : (pos.ContainsKey("row") ? pos["row"] : 0);
+                            int tier = pos.ContainsKey("Tier") ? pos["Tier"] : (pos.ContainsKey("tier") ? pos["tier"] : 0);
+
+                            if (bay > 0 && row > 0 && tier > 0)
+                            {
+                                var upperDetails = await _context.InventoryLedgerDetails
+                                    .Include(d => d.Ledger)
+                                    .Where(d => d.EndTime == null && d.BlockId == activeDetail.BlockId && d.Status == "ACTIVE")
+                                    .ToListAsync();
+
+                                var detailsToShift = new List<InventoryLedgerDetail>();
+                                foreach (var d in upperDetails)
+                                {
+                                    if (string.IsNullOrEmpty(d.OccupiedPos)) continue;
+                                    var uPos = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(d.OccupiedPos, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                                    if (uPos != null)
+                                    {
+                                        int uBay = uPos.ContainsKey("Bay") ? uPos["Bay"] : (uPos.ContainsKey("bay") ? uPos["bay"] : 0);
+                                        int uRow = uPos.ContainsKey("Row") ? uPos["Row"] : (uPos.ContainsKey("row") ? uPos["row"] : 0);
+                                        int uTier = uPos.ContainsKey("Tier") ? uPos["Tier"] : (uPos.ContainsKey("tier") ? uPos["tier"] : 0);
+
+                                        if (uBay == bay && uRow == row && uTier > tier)
+                                        {
+                                            detailsToShift.Add(d);
+                                        }
+                                    }
+                                }
+
+                                foreach (var d in detailsToShift)
+                                {
+                                    var uPos = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(d.OccupiedPos!, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                                    int uTier = uPos.ContainsKey("Tier") ? uPos["Tier"] : (uPos.ContainsKey("tier") ? uPos["tier"] : 0);
+
+                                    uPos["Tier"] = uTier - 1;
+                                    if (uPos.ContainsKey("tier")) uPos["tier"] = uTier - 1;
+                                    var newOccupiedPos = System.Text.Json.JsonSerializer.Serialize(uPos);
+
+                                    d.EndTime = DateTime.UtcNow;
+                                    d.Status = "MOVED";
+
+                                    var newDetail = new InventoryLedgerDetail
+                                    {
+                                        DetailId = Guid.NewGuid(),
+                                        LedgerId = d.LedgerId,
+                                        BlockId = d.BlockId,
+                                        YardId = d.YardId,
+                                        OccupiedPos = newOccupiedPos,
+                                        BlockedAround = d.BlockedAround,
+                                        StartTime = DateTime.UtcNow,
+                                        Status = "ACTIVE",
+                                        JobId = job.JobId
+                                    };
+                                    _context.InventoryLedgerDetails.Add(newDetail);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                await NotifyJobUpdate(job.JobId, JobOrderStatus.PICKED_UP, "YardChecked", job.DriverId);
+                return Ok(new { message = "RTG đã gắp container lên xe.", status = JobOrderStatus.PICKED_UP });
+            }
+            catch (Exception)
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
         }
 
         /// <summary>
@@ -156,46 +236,61 @@ namespace CWMS_API.Controllers
                         else throw new AppException("Không tìm thấy Contract nào trong hệ thống để gán tự động.", System.Net.HttpStatusCode.BadRequest);
                     }
 
-                    _context.InventoryLedgers.Add(new InventoryLedger
+                    var newLedger = new InventoryLedger
                     {
                         LedgerId = Guid.NewGuid(),
                         IsoCode = job.IsoCode,
-                        BlockId = job.BlockId.Value,
-                        YardId = job.YardId,
                         ContractId = job.ContractId.Value,
                         JobId = job.JobId,
-                        OccupiedPos = job.OccupiedPos,
                         CargoWeight = job.CargoWeight ?? 0m,
                         IsReefer = job.IsReefer,
                         TypeId = job.TypeId,
                         GateInTime = DateTime.UtcNow,
                         Status = InventoryLedgerStatus.IN_YARD
+                    };
+                    _context.InventoryLedgers.Add(newLedger);
+
+                    _context.InventoryLedgerDetails.Add(new InventoryLedgerDetail
+                    {
+                        DetailId = Guid.NewGuid(),
+                        LedgerId = newLedger.LedgerId,
+                        BlockId = job.BlockId.Value,
+                        YardId = job.YardId,
+                        OccupiedPos = job.OccupiedPos,
+                        BlockedAround = false,
+                        JobId = job.JobId,
+                        StartTime = DateTime.UtcNow,
+                        Status = "ACTIVE"
                     });
                 }
                 else if (job.JobType == JobOrderType.REPOSITION)
                 {
-                    var oldLedger = await _context.InventoryLedgers
+                    var activeLedger = await _context.InventoryLedgers
+                        .Include(l => l.LedgerDetails)
                         .FirstOrDefaultAsync(l => l.IsoCode == job.IsoCode && l.Status == InventoryLedgerStatus.IN_YARD);
-                    if (oldLedger != null)
+
+                    if (activeLedger != null)
                     {
-                        oldLedger.Status = InventoryLedgerStatus.MOVED;
-                        oldLedger.GateOutTime = DateTime.UtcNow;
+                        var activeDetail = activeLedger.LedgerDetails.FirstOrDefault(d => d.EndTime == null);
+                        if (activeDetail != null)
+                        {
+                            activeDetail.EndTime = DateTime.UtcNow;
+                            activeDetail.Status = "MOVED";
+                        }
+
+                        _context.InventoryLedgerDetails.Add(new InventoryLedgerDetail
+                        {
+                            DetailId = Guid.NewGuid(),
+                            LedgerId = activeLedger.LedgerId,
+                            BlockId = job.BlockId ?? 0,
+                            YardId = job.YardId,
+                            OccupiedPos = job.OccupiedPos,
+                            BlockedAround = false,
+                            JobId = job.JobId,
+                            StartTime = DateTime.UtcNow,
+                            Status = "ACTIVE"
+                        });
                     }
-                    _context.InventoryLedgers.Add(new InventoryLedger
-                    {
-                        LedgerId = Guid.NewGuid(),
-                        IsoCode = job.IsoCode,
-                        BlockId = job.BlockId ?? 0,
-                        YardId = job.YardId,
-                        ContractId = oldLedger?.ContractId ?? job.ContractId ?? Guid.Empty,
-                        JobId = job.JobId,
-                        OccupiedPos = job.OccupiedPos,
-                        CargoWeight = oldLedger?.CargoWeight ?? job.CargoWeight ?? 0m,
-                        IsReefer = oldLedger?.IsReefer ?? job.IsReefer,
-                        TypeId = oldLedger?.TypeId ?? job.TypeId,
-                        GateInTime = DateTime.UtcNow,
-                        Status = InventoryLedgerStatus.IN_YARD
-                    });
                 }
 
 
@@ -212,7 +307,7 @@ namespace CWMS_API.Controllers
             return Ok(new { message = "RTG đã xếp container vào vị trí. Lệnh hoàn thành.", status = JobOrderStatus.COMPLETED });
         }
         /// <summary>
-        /// Giả lập Gatekeeper xác nhận container ra khỏi cảng (GATEOUT: YARD_CHECKED → COMPLETED)
+        /// Giả lập Gatekeeper xác nhận container ra khỏi cảng (GATEOUT: PICKED_UP → COMPLETED)
         /// </summary>
         [HttpPost("{id}/gateout-confirm")]
         public async Task<IActionResult> GateOutConfirm(Guid id)
@@ -225,8 +320,8 @@ namespace CWMS_API.Controllers
             if (job.JobType != JobOrderType.GATEOUT)
                 throw new AppException("Đây không phải là lệnh GATEOUT.", System.Net.HttpStatusCode.BadRequest);
 
-            if (job.Status != JobOrderStatus.YARD_CHECKED)
-                throw new AppException("Container phải được gắp lên xe trước (YARD_CHECKED).", System.Net.HttpStatusCode.BadRequest);
+            if (job.Status != JobOrderStatus.PICKED_UP)
+                throw new AppException("Container phải được gắp lên xe trước (PICKED_UP).", System.Net.HttpStatusCode.BadRequest);
 
             using var transaction = await _context.Database.BeginTransactionAsync();
             try

@@ -25,7 +25,7 @@ public partial class Block
 
     public List<int>? Position { get; set; }
 
-    public virtual ICollection<InventoryLedger> InventoryLedgers { get; set; } = new List<InventoryLedger>();
+    public virtual ICollection<InventoryLedgerDetail> LedgerDetails { get; set; } = new List<InventoryLedgerDetail>();
 
     public virtual Yard Yard { get; set; } = null!;
 }

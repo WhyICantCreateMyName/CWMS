@@ -436,16 +436,6 @@ namespace CWMS_API.Migrations
                         .HasColumnName("ledger_id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<int>("BlockId")
-                        .HasColumnType("integer")
-                        .HasColumnName("block_id");
-
-                    b.Property<bool>("BlockedAround")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("blocked_around");
-
                     b.Property<decimal>("CargoWeight")
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
@@ -475,14 +465,6 @@ namespace CWMS_API.Migrations
                         .HasColumnType("character varying(11)")
                         .HasColumnName("iso_code");
 
-                    b.Property<Guid?>("JobId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("job_id");
-
-                    b.Property<string>("OccupiedPos")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("occupied_pos");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -497,26 +479,76 @@ namespace CWMS_API.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("type_id");
 
-                    b.Property<int?>("YardId")
-                        .HasColumnType("integer")
-                        .HasColumnName("yard_id");
-
                     b.HasKey("LedgerId")
                         .HasName("inventory_ledger_pkey");
-
-                    b.HasIndex("BlockId");
 
                     b.HasIndex("ContractId");
 
                     b.HasIndex("IsoCode");
 
-                    b.HasIndex("JobId");
-
                     b.HasIndex("TypeId");
 
-                    b.HasIndex("YardId");
-
                     b.ToTable("inventory_ledger", (string)null);
+                });
+
+            modelBuilder.Entity("CWMS_API.Models.InventoryLedgerDetail", b =>
+                {
+                    b.Property<Guid>("DetailId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("detail_id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<int>("BlockId")
+                        .HasColumnType("integer")
+                        .HasColumnName("block_id");
+
+                    b.Property<bool>("BlockedAround")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("blocked_around");
+
+                    b.Property<DateTime?>("EndTime")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_time");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<Guid>("LedgerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ledger_id");
+
+                    b.Property<string>("OccupiedPos")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("occupied_pos");
+
+                    b.Property<DateTime>("StartTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_time")
+                        .HasDefaultValueSql("timezone('utc', now())");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status")
+                        .HasDefaultValueSql("'ACTIVE'::character varying");
+
+                    b.HasKey("DetailId")
+                        .HasName("inventory_ledger_details_pkey");
+
+                    b.HasIndex("BlockId");
+
+                    b.HasIndex("JobId");
+
+                    b.HasIndex("LedgerId");
+
+                    b.ToTable("inventory_ledger_details", (string)null);
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Invoice", b =>
@@ -536,10 +568,6 @@ namespace CWMS_API.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("create_at")
                         .HasDefaultValueSql("now()");
-
-                    b.Property<Guid>("CustomerId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("customer_id");
 
                     b.Property<DateOnly>("DueDate")
                         .HasColumnType("date")
@@ -603,8 +631,6 @@ namespace CWMS_API.Migrations
                         .HasName("invoices_pkey");
 
                     b.HasIndex("ContractId");
-
-                    b.HasIndex("CustomerId");
 
                     b.HasIndex(new[] { "InvoiceNumber" }, "invoices_invoice_number_key")
                         .IsUnique();
@@ -1093,7 +1119,7 @@ namespace CWMS_API.Migrations
             modelBuilder.Entity("CWMS_API.Models.Driver", b =>
                 {
                     b.HasOne("CWMS_API.Models.User", "User")
-                        .WithOne("DriverProfile")
+                        .WithOne("Driver")
                         .HasForeignKey("CWMS_API.Models.Driver", "UserId")
                         .HasConstraintName("drivers_user_id_fkey");
 
@@ -1109,12 +1135,6 @@ namespace CWMS_API.Migrations
 
             modelBuilder.Entity("CWMS_API.Models.InventoryLedger", b =>
                 {
-                    b.HasOne("CWMS_API.Models.Block", "Block")
-                        .WithMany("InventoryLedgers")
-                        .HasForeignKey("BlockId")
-                        .IsRequired()
-                        .HasConstraintName("inventory_ledger_block_id_fkey");
-
                     b.HasOne("CWMS_API.Models.Contract", "Contract")
                         .WithMany("InventoryLedgers")
                         .HasForeignKey("ContractId")
@@ -1127,32 +1147,43 @@ namespace CWMS_API.Migrations
                         .IsRequired()
                         .HasConstraintName("inventory_ledger_iso_code_fkey");
 
-                    b.HasOne("CWMS_API.Models.JobOrder", "Job")
-                        .WithMany()
-                        .HasForeignKey("JobId")
-                        .HasConstraintName("inventory_ledger_job_id_fkey");
-
                     b.HasOne("CWMS_API.Models.CargoType", "Type")
                         .WithMany("InventoryLedgers")
                         .HasForeignKey("TypeId")
                         .HasConstraintName("inventory_ledger_type_id_fkey");
 
-                    b.HasOne("CWMS_API.Models.Yard", "Yard")
-                        .WithMany()
-                        .HasForeignKey("YardId")
-                        .HasConstraintName("inventory_ledger_yard_id_fkey");
-
-                    b.Navigation("Block");
-
                     b.Navigation("Contract");
 
                     b.Navigation("IsoCodeNavigation");
 
+                    b.Navigation("Type");
+                });
+
+            modelBuilder.Entity("CWMS_API.Models.InventoryLedgerDetail", b =>
+                {
+                    b.HasOne("CWMS_API.Models.Block", "Block")
+                        .WithMany("LedgerDetails")
+                        .HasForeignKey("BlockId")
+                        .IsRequired()
+                        .HasConstraintName("inventory_ledger_details_block_id_fkey");
+
+                    b.HasOne("CWMS_API.Models.JobOrder", "Job")
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .HasConstraintName("inventory_ledger_details_job_id_fkey");
+
+                    b.HasOne("CWMS_API.Models.InventoryLedger", "Ledger")
+                        .WithMany("LedgerDetails")
+                        .HasForeignKey("LedgerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("inventory_ledger_details_ledger_id_fkey");
+
+                    b.Navigation("Block");
+
                     b.Navigation("Job");
 
-                    b.Navigation("Type");
-
-                    b.Navigation("Yard");
+                    b.Navigation("Ledger");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Invoice", b =>
@@ -1163,15 +1194,7 @@ namespace CWMS_API.Migrations
                         .IsRequired()
                         .HasConstraintName("invoices_contract_id_fkey");
 
-                    b.HasOne("CWMS_API.Models.Customer", "Customer")
-                        .WithMany("Invoices")
-                        .HasForeignKey("CustomerId")
-                        .IsRequired()
-                        .HasConstraintName("invoices_customer_id_fkey");
-
                     b.Navigation("Contract");
-
-                    b.Navigation("Customer");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.InvoiceLine", b =>
@@ -1266,7 +1289,7 @@ namespace CWMS_API.Migrations
 
             modelBuilder.Entity("CWMS_API.Models.Block", b =>
                 {
-                    b.Navigation("InventoryLedgers");
+                    b.Navigation("LedgerDetails");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.CargoType", b =>
@@ -1293,13 +1316,16 @@ namespace CWMS_API.Migrations
             modelBuilder.Entity("CWMS_API.Models.Customer", b =>
                 {
                     b.Navigation("Contracts");
-
-                    b.Navigation("Invoices");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Driver", b =>
                 {
                     b.Navigation("JobOrders");
+                });
+
+            modelBuilder.Entity("CWMS_API.Models.InventoryLedger", b =>
+                {
+                    b.Navigation("LedgerDetails");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Invoice", b =>
@@ -1319,7 +1345,7 @@ namespace CWMS_API.Migrations
 
             modelBuilder.Entity("CWMS_API.Models.User", b =>
                 {
-                    b.Navigation("DriverProfile");
+                    b.Navigation("Driver");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Vehicle", b =>

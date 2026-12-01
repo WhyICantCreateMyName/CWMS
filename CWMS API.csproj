@@ -8,6 +8,7 @@
     <UserSecretsId>2c0fe040-2459-4219-bce9-a5ef9eb6ca1c</UserSecretsId>
     <DockerDefaultTargetOS>Windows</DockerDefaultTargetOS>
     <DockerfileContext>.</DockerfileContext>
+    <DefaultItemExcludes>$(DefaultItemExcludes);scratch\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1104,7 +1104,7 @@ namespace CWMS_API.Migrations
             modelBuilder.Entity("CWMS_API.Models.Driver", b =>
                 {
                     b.HasOne("CWMS_API.Models.User", "User")
-                        .WithOne("DriverProfile")
+                        .WithOne("Driver")
                         .HasForeignKey("CWMS_API.Models.Driver", "UserId")
                         .HasConstraintName("drivers_user_id_fkey");
 
@@ -1334,7 +1334,7 @@ namespace CWMS_API.Migrations
 
             modelBuilder.Entity("CWMS_API.Models.User", b =>
                 {
-                    b.Navigation("DriverProfile");
+                    b.Navigation("Driver");
                 });
 
             modelBuilder.Entity("CWMS_API.Models.Vehicle", b =>

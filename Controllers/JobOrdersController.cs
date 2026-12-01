@@ -63,23 +63,26 @@ namespace CWMS_API.Controllers
     public class JobOrdersController : ControllerBase
     {
         private readonly Services.JobOrders _jobService;
+        private readonly Services.Invoices _invoiceService;
         private readonly string[] _validJobTypes = JobOrderType.All;
 
-        public JobOrdersController(Services.JobOrders jobService)
+        public JobOrdersController(Services.JobOrders jobService, Services.Invoices invoiceService)
         {
             _jobService = jobService;
+            _invoiceService = invoiceService;
         }
 
         [HttpGet]
         public async Task<IActionResult> GetJobOrders(
             [FromQuery] int page = 1,
             [FromQuery] int limit = 10,
+            [FromQuery] string? keyword = null,
             [FromQuery] string? isoCode = null,
             [FromQuery] Guid? driverId = null,
             [FromQuery] string? status = null,
             [FromQuery] int? blockId = null)
         {
-            var (total, items) = await _jobService.GetJobOrdersAsync(page, limit, isoCode, driverId, status, blockId);
+            var (total, items) = await _jobService.GetJobOrdersAsync(page, limit, keyword, isoCode, driverId, status, blockId);
 
             var formattedItems = items.Select(j => new
             {
@@ -102,6 +105,7 @@ namespace CWMS_API.Controllers
                 j.EndLng,
                 j.EndName,
                 j.RouteGeometry,
+                j.IsoCode,
                 Container = j.IsoCodeNavigation == null ? null : new
                 {
                     j.IsoCodeNavigation.IsoCode,
@@ -172,6 +176,7 @@ namespace CWMS_API.Controllers
                 jobOrder.EndLng,
                 jobOrder.EndName,
                 jobOrder.RouteGeometry,
+                jobOrder.IsoCode,
                 Container = jobOrder.IsoCodeNavigation == null ? null : new
                 {
                     jobOrder.IsoCodeNavigation.IsoCode,
@@ -333,18 +338,79 @@ namespace CWMS_API.Controllers
         }
 
         [HttpPatch("{id}/complete")]
-        [Authorize(Roles = "Admin,Dispatcher,Gatekeeper")]
-        public async Task<IActionResult> CompleteJob(Guid id)
+        [Authorize(Roles = "Admin,Dispatcher,Gatekeeper,Driver")]
+        public async Task<IActionResult> CompleteJob(Guid id, [FromForm] IFormFile? signature, [FromForm] string? signatureBase64)
         {
             var job = await _jobService.GetJobOrderByIdAsync(id);
 
-            if (job.JobType == JobOrderType.GATEOUT)
+            // Nếu lệnh đã ở trạng thái COMPLETED, chỉ cập nhật chữ ký/EPodUrl
+            if (job.Status == JobOrderStatus.COMPLETED)
+            {
+                string? sigPath = null;
+                if (signature != null)
+                {
+                    var ext = Path.GetExtension(signature.FileName);
+                    var fileName = $"{id}{ext}";
+                    await FileHelper.SaveFileAsync(signature, "", fileName);
+                    sigPath = $"/{fileName}";
+                }
+                else if (!string.IsNullOrEmpty(signatureBase64))
+                {
+                    var fileName = $"{id}.png";
+                    await FileHelper.SaveBase64FileAsync(signatureBase64, "", fileName);
+                    sigPath = $"/{fileName}";
+                }
+
+                if (!string.IsNullOrEmpty(sigPath))
+                {
+                    await _jobService.UpdateEPodUrlAsync(id, sigPath);
+                    return Ok(new { message = "Đã cập nhật chữ ký thành công." });
+                }
+                else
+                {
+                    throw new AppException("Lệnh đã hoàn thành rồi.", System.Net.HttpStatusCode.BadRequest);
+                }
+            }
+
+            if (job.JobType == JobOrderType.GATEOUT && job.Driver?.IsInternal != true)
                 throw new AppException(
-                    "Lệnh xuất bãi (GATEOUT) phải được xác nhận tại cổng qua màn hình bảo vệ. Không thể hoàn thành thủ công.",
+                    "Lệnh xuất bãi (GATEOUT) của xe ngoài phải được xác nhận tại cổng qua màn hình bảo vệ. Không thể hoàn thành thủ công.",
                     System.Net.HttpStatusCode.BadRequest);
 
-            await _jobService.CompleteJobAsync(id);
-            return Ok(new { message = "Lệnh đã hoàn thành." });
+            string? finalSigPath = null;
+            if (signature != null)
+            {
+                var ext = Path.GetExtension(signature.FileName);
+                var fileName = $"{id}{ext}";
+                await FileHelper.SaveFileAsync(signature, "", fileName);
+                finalSigPath = $"/{fileName}";
+            }
+            else if (!string.IsNullOrEmpty(signatureBase64))
+            {
+                var fileName = $"{id}.png";
+                await FileHelper.SaveBase64FileAsync(signatureBase64, "", fileName);
+                finalSigPath = $"/{fileName}";
+            }
+
+            var exportedLedgerId = await _jobService.CompleteJobAsync(id);
+            if (!string.IsNullOrEmpty(finalSigPath))
+            {
+                await _jobService.UpdateEPodUrlAsync(id, finalSigPath);
+            }
+
+            Invoice? invoice = null;
+            if (exportedLedgerId.HasValue)
+            {
+                invoice = await _invoiceService.CreateInvoiceFromLedgerAsync(exportedLedgerId.Value);
+            }
+
+            return Ok(new 
+            { 
+                message = "Lệnh đã hoàn thành.", 
+                invoiceId = invoice?.InvoiceId,
+                invoiceNumber = invoice?.InvoiceNumber,
+                totalAmount = invoice?.TotalAmount
+            });
         }
 
         [HttpDelete("{id}")]

@@ -76,7 +76,8 @@ namespace CWMS_API.Services
             var isoCodes = devices.Select(d => d.ContainerIsoCode).ToList();
             var ledgers = await _context.InventoryLedgers
                 .Include(l => l.Type)
-                .Include(l => l.Block)
+                .Include(l => l.LedgerDetails)
+                    .ThenInclude(d => d.Block)
                 .Where(l => l.GateOutTime == null && isoCodes.Contains(l.IsoCode))
                 .ToListAsync();
 

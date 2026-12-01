@@ -68,6 +68,7 @@ namespace CWMS_API.Controllers
                 l.CargoWeight,
                 l.IsReefer,
                 l.TypeId,
+                l.ContractId,
                 CargoType = l.Type == null ? null : new
                 {
                     l.Type.Type,
@@ -101,6 +102,7 @@ namespace CWMS_API.Controllers
                 ledger.CargoWeight,
                 ledger.IsReefer,
                 ledger.TypeId,
+                ledger.ContractId,
                 CargoType = ledger.Type == null ? null : new
                 {
                     ledger.Type.Type,

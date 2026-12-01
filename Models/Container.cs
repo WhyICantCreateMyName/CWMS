@@ -143,3 +143,14 @@ public class ContainerSpecs
     public string Category { get; set; }
     public decimal TeuFactor { get; set; }
 }
+
+public static class ContainerDamageTypes
+{
+    public const string DENT = "DENT";               // Móp méo
+    public const string SCRATCH = "SCRATCH";         // Trầy xước
+    public const string HOLE = "HOLE";               // Thủng vỏ
+    public const string RUST = "RUST";               // Rỉ sét
+    public const string BROKEN_LOCK = "BROKEN_LOCK"; // Hỏng khóa/cửa cont
+    public const string OTHER = "OTHER";             // Lỗi khác
+}
+

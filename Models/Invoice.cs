@@ -11,7 +11,13 @@ public partial class Invoice
 
     public Guid ContractId { get; set; }
 
-    public Guid CustomerId { get; set; }
+    private Guid? _customerId;
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public Guid CustomerId 
+    { 
+        get => _customerId ?? Contract?.CustomerId ?? Guid.Empty; 
+        set => _customerId = value; 
+    }
 
     public DateOnly PeriodStart { get; set; }
 
@@ -37,7 +43,12 @@ public partial class Invoice
 
     public virtual Contract Contract { get; set; } = null!;
 
-    public virtual Customer Customer { get; set; } = null!;
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public virtual Customer? Customer 
+    { 
+        get => Contract?.Customer; 
+        set { }
+    }
 
     public virtual ICollection<InvoiceLine> InvoiceLines { get; set; } = new List<InvoiceLine>();
 }

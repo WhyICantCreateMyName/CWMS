@@ -111,7 +111,7 @@ namespace CWMS_API.Services
                 throw new AppException("Không thể xóa khách hàng này vì vẫn còn hợp đồng liên quan.", System.Net.HttpStatusCode.BadRequest);
             }
 
-            bool hasInvoices = await _context.Invoices.AnyAsync(i => i.CustomerId == id);
+            bool hasInvoices = await _context.Invoices.AnyAsync(i => i.Contract.CustomerId == id);
             if (hasInvoices)
             {
                 throw new AppException("Không thể xóa khách hàng này vì vẫn còn hóa đơn liên quan.", System.Net.HttpStatusCode.BadRequest);

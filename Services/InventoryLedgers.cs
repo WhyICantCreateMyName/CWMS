@@ -30,8 +30,10 @@ namespace CWMS_API.Services
 
             var query = _context.InventoryLedgers
                 .Include(l => l.IsoCodeNavigation)
-                .Include(l => l.Block)
                 .Include(l => l.Type)
+                .Include(l => l.LedgerDetails)
+                    .ThenInclude(d => d.Block)
+                        .ThenInclude(b => b.Yard)
                 .AsQueryable();
 
             if (!string.IsNullOrEmpty(isoCode))
@@ -41,7 +43,7 @@ namespace CWMS_API.Services
 
             if (blockId.HasValue)
             {
-                query = query.Where(l => l.BlockId == blockId);
+                query = query.Where(l => l.LedgerDetails.Any(d => d.EndTime == null && d.BlockId == blockId));
             }
 
             if (!string.IsNullOrEmpty(status))
@@ -63,8 +65,10 @@ namespace CWMS_API.Services
         {
             var ledger = await _context.InventoryLedgers
                 .Include(l => l.IsoCodeNavigation)
-                .Include(l => l.Block)
                 .Include(l => l.Type)
+                .Include(l => l.LedgerDetails)
+                    .ThenInclude(d => d.Block)
+                        .ThenInclude(b => b.Yard)
                 .FirstOrDefaultAsync(l => l.LedgerId == id);
 
             if (ledger == null)
@@ -83,6 +87,20 @@ namespace CWMS_API.Services
                 ledger.GateInTime = DateTime.UtcNow;
             }
 
+            var detail = new InventoryLedgerDetail
+            {
+                DetailId = Guid.NewGuid(),
+                LedgerId = ledger.LedgerId,
+                BlockId = ledger.BlockId,
+                YardId = ledger.YardId,
+                OccupiedPos = ledger.OccupiedPos,
+                BlockedAround = ledger.BlockedAround,
+                StartTime = ledger.GateInTime,
+                Status = "ACTIVE",
+                JobId = ledger.JobId
+            };
+            ledger.LedgerDetails.Add(detail);
+
             _context.InventoryLedgers.Add(ledger);
             await _context.SaveChangesAsync();
             return ledger;
@@ -90,19 +108,27 @@ namespace CWMS_API.Services
 
         public async Task UpdateLedgerAsync(Guid id, InventoryLedger updatedLedger)
         {
-            var ledger = await _context.InventoryLedgers.FindAsync(id);
+            var ledger = await _context.InventoryLedgers
+                .Include(l => l.LedgerDetails)
+                .FirstOrDefaultAsync(l => l.LedgerId == id);
+
             if (ledger == null)
             {
                 throw new AppException("Không tìm thấy thông tin lưu kho.", System.Net.HttpStatusCode.NotFound);
             }
 
-            if (updatedLedger.BlockId > 0) ledger.BlockId = updatedLedger.BlockId;
-            if (updatedLedger.YardId.HasValue) ledger.YardId = updatedLedger.YardId;
+            var activeDetail = ledger.LedgerDetails?.FirstOrDefault(d => d.EndTime == null);
+            if (activeDetail != null)
+            {
+                if (updatedLedger.BlockId > 0) activeDetail.BlockId = updatedLedger.BlockId;
+                if (updatedLedger.YardId.HasValue) activeDetail.YardId = updatedLedger.YardId;
+                if (updatedLedger.OccupiedPos != null) activeDetail.OccupiedPos = updatedLedger.OccupiedPos;
+            }
+
             ledger.IsReefer = updatedLedger.IsReefer;
             if (updatedLedger.TypeId.HasValue) ledger.TypeId = updatedLedger.TypeId;
             if (updatedLedger.GateOutTime.HasValue) ledger.GateOutTime = updatedLedger.GateOutTime;
             if (updatedLedger.Status != null) ledger.Status = updatedLedger.Status;
-            if (updatedLedger.OccupiedPos != null) ledger.OccupiedPos = updatedLedger.OccupiedPos;
             if (updatedLedger.CargoWeight > 0) ledger.CargoWeight = updatedLedger.CargoWeight;
 
             await _context.SaveChangesAsync();

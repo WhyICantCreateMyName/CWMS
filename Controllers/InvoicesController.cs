@@ -181,7 +181,7 @@ namespace CWMS_API.Controllers
 
             var customerId = Guid.Parse(customerIdStr);
             var invoices = await _context.Invoices
-                .Where(i => i.CustomerId == customerId && (i.Status == InvoiceStatus.DRAFT || i.Status == InvoiceStatus.UNPAID))
+                .Where(i => i.Contract.CustomerId == customerId && (i.Status == InvoiceStatus.DRAFT || i.Status == InvoiceStatus.UNPAID))
                 .OrderByDescending(i => i.IssueDate)
                 .Select(i => new
                 {
@@ -221,7 +221,7 @@ namespace CWMS_API.Controllers
 
             var customerId = Guid.Parse(customerIdStr);
             var invoices = await _context.Invoices
-                .Where(i => request.InvoiceIds.Contains(i.InvoiceId) && i.CustomerId == customerId)
+                .Where(i => request.InvoiceIds.Contains(i.InvoiceId) && i.Contract.CustomerId == customerId)
                 .ToListAsync();
 
             if (invoices.Count != request.InvoiceIds.Count)

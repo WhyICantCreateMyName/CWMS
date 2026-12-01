@@ -83,26 +83,57 @@ namespace CWMS_API.Services
                 var mailMessage = new MailMessage
                 {
                     From = new MailAddress(fromEmail!, "CWMS Dispatching"),
-                    Subject = $"[CWMS] Link Ủy Quyền Tài Xế - Container {isoCode}",
+                    Subject = $"[CWMS] Vui lòng hoàn tất khai báo thông tin tài xế cho lệnh {isoCode}",
                     Body = $@"
-                        <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.08);'>
-                            <h2 style='color: #0056b3; margin-top: 0;'>Lệnh Vận Chuyển Container — Ủy Quyền Tài Xế</h2>
-                            <hr style='border: 0; border-top: 1px solid #e2e8f0; margin-bottom: 20px;'/>
-                            <p>Kính gửi quý khách hàng <strong>{customerName}</strong>,</p>
-                            <p>Lệnh điều động phương tiện cho container <strong style='color:#0056b3;'>{isoCode}</strong> của quý khách đã được tạo thành công trên hệ thống CWMS.</p>
-                            <p>Quý khách vui lòng <strong>chuyển đường link bên dưới cho tài xế bên thứ ba</strong> để họ đăng ký thông tin trước khi vào cổng:</p>
-
-                            <div style='background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 20px; margin: 24px 0; text-align: center;'>
-                                <p style='margin: 0 0 12px 0; color: #1e40af; font-size: 13px; text-transform: uppercase; letter-spacing: 1px;'>LINK ỦY QUYỀN TÀI XẾ</p>
-                                <a href='{authorizeUrl}' style='display: inline-block; background-color: #0056b3; color: white; text-decoration: none; padding: 12px 28px; border-radius: 8px; font-size: 15px; font-weight: bold;'>
-                                    Truy cập trang khai báo thông tin
-                                </a>
-                                <p style='margin: 16px 0 0 0; font-size: 12px; color: #6b7280; word-break: break-all;'>{authorizeUrl}</p>
+                        <div style='font-family: ""Segoe UI"", Arial, sans-serif; max-width: 600px; margin: 40px auto; padding: 32px; border: 1px solid #e2e8f0; border-radius: 4px; color: #1e293b; line-height: 1.6;'>
+                            
+                            <div style='margin-bottom: 24px;'>
+                                <span style='font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;'>CWMS</span>
+                                <span style='font-size: 12px; color: #64748b; margin-left: 8px; border-left: 1px solid #cbd5e1; padding-left: 8px;'>LOGISTICS SYSTEM</span>
                             </div>
 
-                            <p><em>⚠️ Tài xế cần truy cập link trên, điền đầy đủ thông tin cá nhân và phương tiện trước khi đến cổng. Link chỉ sử dụng được <strong>một lần</strong>.</em></p>
-                            <hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;'/>
-                            <p style='color: #64748b; font-size: 13px; margin: 0;'>Đây là email tự động từ hệ thống quản lý cảng CWMS. Vui lòng không trả lời thư này.</p>
+                            <h2 style='color: #1e3a8a; font-size: 20px; font-weight: 700; margin-top: 0; margin-bottom: 8px; letter-spacing: -0.3px;'>
+                                Vui lòng hoàn tất khai báo thông tin tài xế cho lệnh {isoCode}
+                            </h2>
+                            
+                            <hr style='border: 0; border-top: 1px solid #e2e8f0; margin-bottom: 24px;'/>
+                            
+                            <p style='margin-bottom: 16px;'>Kính gửi <strong>Quý đối tác / Khách hàng</strong>,</p>
+                            
+                            <p style='margin-bottom: 16px;'>
+                                Hệ thống điều hành CWMS xác nhận đã khởi tạo thành công lệnh vận chuyển container cho đơn vị <strong>{customerName}</strong>. 
+                            </p>
+                            
+                            <p style='margin-bottom: 24px;'>
+                                Để hoàn tất thủ tục và tối ưu thời gian giải phóng xe tại cổng kiểm soát, Quý công ty vui lòng <strong>chuyển tiếp liên kết dưới đây cho đơn vị vận tải hoặc tài xế trực tiếp</strong> để thực hiện khai báo thông tin phương tiện:
+                            </p>
+
+                            <div style='background: #f8fafc; border-left: 4px solid #1e3a8a; padding: 24px; margin: 28px 0; border-radius: 0 4px 4px 0;'>
+                                <p style='margin: 0 0 16px 0; color: #475569; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;'>
+                                    Cổng thông tin khai báo (Dành cho tài xế)
+                                </p>
+                                
+                                <a href='{authorizeUrl}' style='display: inline-block; background-color: #1e3a8a; color: #ffffff; text-decoration: none; padding: 14px 32px; border-radius: 4px; font-size: 14px; font-weight: 600; letter-spacing: 0.3px; box-shadow: 0 2px 4px rgba(30,58,138,0.15); text-align: center;'>
+                                    Bắt đầu khai báo phương tiện
+                                </a>
+                                
+                                <div style='margin-top: 16px; padding-top: 16px; border-top: 1px dashed #e2e8f0;'>
+                                    <p style='margin: 0 0 4px 0; font-size: 11px; color: #94a3b8;'>Nếu nút trên không hoạt động, vui lòng truy cập đường dẫn trực tiếp:</p>
+                                    <a href='{authorizeUrl}' style='font-size: 12px; color: #2563eb; word-break: break-all; text-decoration: none;'>{authorizeUrl}</a>
+                                </div>
+                            </div>
+                            
+                            <hr style='border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;'/>
+                            
+                            <table style='width: 100%; font-size: 12px; color: #94a3b8; line-height: 1.5;'>
+                                <tr>
+                                    <td>
+                                        <strong>TRUNG TÂM ĐIỀU HÀNH CẢNG HẢI PHÒNG - HỆ THỐNG CWMS</strong><br/>
+                                        Email: support@thanhcanghaiphong.online | Hotline: (84) 1900 xxxx<br/>
+                                        <span style='color: #cbd5e1; font-size: 11px;'>Đây là thư thoại thông báo tự động từ hệ thống. Vui lòng không phản hồi trực tiếp email này.</span>
+                                    </td>
+                                </tr>
+                            </table>
                         </div>",
                     IsBodyHtml = true
                 };

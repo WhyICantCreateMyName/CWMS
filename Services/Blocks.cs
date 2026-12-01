@@ -63,8 +63,8 @@ namespace CWMS_API.Services
             }
 
             var ledgers = await _context.InventoryLedgers
-                .Where(l => l.BlockId == id && l.Status == "Stored")
-                .Select(l => l.OccupiedPos)
+                .Where(l => l.LedgerDetails.Any(d => d.EndTime == null && d.BlockId == id) && l.Status == "Stored")
+                .Select(l => l.LedgerDetails.FirstOrDefault(d => d.EndTime == null).OccupiedPos)
                 .ToListAsync();
 
             var jobs = await _context.JobOrders
@@ -210,13 +210,13 @@ namespace CWMS_API.Services
                 .ToListAsync();
 
             // Query 3: đếm container IN_YARD, nhóm theo (block_id, size_type)
-            var containerCounts = await _context.InventoryLedgers
-                .Where(il => blockIds.Contains(il.BlockId) && il.Status == "IN_YARD")
+            var containerCounts = await _context.InventoryLedgerDetails
+                .Where(d => d.EndTime == null && blockIds.Contains(d.BlockId) && d.Ledger.Status == "IN_YARD")
                 .Join(
                     _context.Containers,
-                    il => il.IsoCode,
-                    c  => c.IsoCode,
-                    (il, c) => new { il.BlockId, c.SizeType }
+                    d => d.Ledger.IsoCode,
+                    c => c.IsoCode,
+                    (d, c) => new { d.BlockId, c.SizeType }
                 )
                 .GroupBy(x => new { x.BlockId, x.SizeType })
                 .Select(g => new
@@ -253,15 +253,15 @@ namespace CWMS_API.Services
                             ? rawBays              // 40ft: không chia
                             : (rawBays + 1) / 2;  // 20ft: chỉ bay lẻ
                         return physDisabledBays
-                            * (e.ToRow.GetValueOrDefault()  - e.FromRow.GetValueOrDefault()  + 1)
+                            * (e.ToRow.GetValueOrDefault() - e.FromRow.GetValueOrDefault() + 1)
                             * (e.ToTier.GetValueOrDefault() - e.FromTier.GetValueOrDefault() + 1);
                     });
 
-                long totalSlots     = physicalBays * block.MaxRows * block.MaxTiers;
+                long totalSlots = physicalBays * block.MaxRows * block.MaxTiers;
                 long availableSlots = Math.Max(totalSlots - disabledSlots, 0);
 
                 // Capacity TEU
-                int  teuPerSlot  = block.PreferredSizeTeu >= 2.0m ? 2 : 1;
+                int teuPerSlot = block.PreferredSizeTeu >= 2.0m ? 2 : 1;
                 long capacityTeu = availableSlots * teuPerSlot;
 
 
@@ -273,7 +273,7 @@ namespace CWMS_API.Services
                     .Select(c => new ContainerCountBySize
                     {
                         SizeType = c.SizeType ?? string.Empty,
-                        Count    = c.Count
+                        Count = c.Count
                     })
                     .ToList();
 
@@ -287,21 +287,193 @@ namespace CWMS_API.Services
 
                 return new BlockOccupancy
                 {
-                    BlockId          = block.BlockId,
-                    BlockName        = block.BlockName,
-                    YardId           = block.YardId,
-                    Status           = block.Status ?? string.Empty,
-                    MaxBays          = block.MaxBays,
-                    MaxRows          = block.MaxRows,
-                    MaxTiers         = block.MaxTiers,
-                    TotalSlots       = availableSlots,
+                    BlockId = block.BlockId,
+                    BlockName = block.BlockName,
+                    YardId = block.YardId,
+                    Status = block.Status ?? string.Empty,
+                    MaxBays = block.MaxBays,
+                    MaxRows = block.MaxRows,
+                    MaxTiers = block.MaxTiers,
+                    TotalSlots = availableSlots,
                     PreferredSizeTeu = block.PreferredSizeTeu,
-                    CapacityTeu      = capacityTeu,
-                    OccupiedTeu      = occupiedTeu,
-                    OccupancyRate    = occupancyRate,
-                    ContainerCounts  = counts,
+                    CapacityTeu = capacityTeu,
+                    OccupiedTeu = occupiedTeu,
+                    OccupancyRate = occupancyRate,
+                    ContainerCounts = counts,
                 };
             }).ToList();
+        }
+
+        public async Task<object> GetTopTierMapAsync(int id)
+        {
+            var block = await _context.Blocks.FindAsync(id);
+            if (block == null)
+            {
+                throw new AppException("Không tìm thấy thông tin block.", System.Net.HttpStatusCode.NotFound);
+            }
+
+            var exceptions = await _context.BlockExceptions
+                .Where(e => e.BlockId == id)
+                .ToListAsync();
+
+            var activeDetails = await _context.InventoryLedgerDetails
+                .Include(d => d.Ledger)
+                .Where(d => d.EndTime == null && d.BlockId == id && d.Status == "ACTIVE")
+                .ToListAsync();
+
+            var activeJobs = await _context.JobOrders
+                .Include(j => j.JobProgresses)
+                .Where(j => j.BlockId == id)
+                .ToListAsync();
+
+            activeJobs = activeJobs.Where(j => 
+                j.Status == JobOrderStatus.PENDING || 
+                j.Status == JobOrderStatus.IN_PROGRESS || 
+                j.Status == JobOrderStatus.PICKED_UP || 
+                j.Status == JobOrderStatus.GATE_CHECKED)
+                .ToList();
+
+            var slots = new List<object>();
+
+            for (int b = 1; b <= block.MaxBays; b++)
+            {
+                for (int r = 1; r <= block.MaxRows; r++)
+                {
+                    var isDisabled = exceptions.Any(e => 
+                        e.Type.ToUpper() == "DISABLED" &&
+                        b >= e.FromBay && b <= e.ToBay &&
+                        r >= e.FromRow && r <= e.ToRow);
+
+                    var isReeferOnly = exceptions.Any(e => 
+                        e.Type.ToUpper() == "REEFER_ONLY" &&
+                        b >= e.FromBay && b <= e.ToBay &&
+                        r >= e.FromRow && r <= e.ToRow);
+
+                    var containerDetails = new List<InventoryLedgerDetail>();
+                    foreach (var d in activeDetails)
+                    {
+                        if (string.IsNullOrEmpty(d.OccupiedPos)) continue;
+                        try
+                        {
+                            var pos = JsonSerializer.Deserialize<Dictionary<string, int>>(d.OccupiedPos, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                            if (pos != null)
+                            {
+                                int bay = pos.ContainsKey("Bay") ? pos["Bay"] : (pos.ContainsKey("bay") ? pos["bay"] : 0);
+                                int row = pos.ContainsKey("Row") ? pos["Row"] : (pos.ContainsKey("row") ? pos["row"] : 0);
+
+                                if (bay == b && row == r)
+                                {
+                                    containerDetails.Add(d);
+                                }
+                            }
+                        }
+                        catch {}
+                    }
+
+                    var plannedJobs = new List<JobOrder>();
+                    foreach (var j in activeJobs)
+                    {
+                        if (string.IsNullOrEmpty(j.OccupiedPos)) continue;
+                        try
+                        {
+                            var pos = JsonSerializer.Deserialize<Dictionary<string, int>>(j.OccupiedPos, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                            if (pos != null)
+                            {
+                                int bay = pos.ContainsKey("Bay") ? pos["Bay"] : (pos.ContainsKey("bay") ? pos["bay"] : 0);
+                                int row = pos.ContainsKey("Row") ? pos["Row"] : (pos.ContainsKey("row") ? pos["row"] : 0);
+
+                                if (bay == b && row == r)
+                                {
+                                    plannedJobs.Add(j);
+                                }
+                            }
+                        }
+                        catch {}
+                    }
+
+                    int highestOccupiedTier = 0;
+                    InventoryLedgerDetail? topDetail = null;
+
+                    foreach (var d in containerDetails)
+                    {
+                        try
+                        {
+                            var pos = JsonSerializer.Deserialize<Dictionary<string, int>>(d.OccupiedPos!, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                            int tier = pos.ContainsKey("Tier") ? pos["Tier"] : (pos.ContainsKey("tier") ? pos["tier"] : 0);
+                            if (tier > highestOccupiedTier)
+                            {
+                                highestOccupiedTier = tier;
+                                topDetail = d;
+                            }
+                        }
+                        catch {}
+                    }
+
+                    int highestPlannedTier = 0;
+                    JobOrder? topJob = null;
+
+                    foreach (var j in plannedJobs)
+                    {
+                        try
+                        {
+                            var pos = JsonSerializer.Deserialize<Dictionary<string, int>>(j.OccupiedPos!, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                            int tier = pos.ContainsKey("Tier") ? pos["Tier"] : (pos.ContainsKey("tier") ? pos["tier"] : 0);
+                            if (tier > highestPlannedTier)
+                            {
+                                highestPlannedTier = tier;
+                                topJob = j;
+                            }
+                        }
+                        catch {}
+                    }
+
+                    int displayTier = Math.Max(highestOccupiedTier, highestPlannedTier);
+                    string status = "Empty";
+                    string isoCode = "";
+                    bool isReefer = false;
+
+                    if (highestPlannedTier >= highestOccupiedTier && topJob != null)
+                    {
+                        status = topJob.Status ?? "PENDING";
+                        isoCode = topJob.IsoCode;
+                        isReefer = topJob.IsReefer;
+                    }
+                    else if (topDetail != null)
+                    {
+                        status = "Occupied";
+                        isoCode = topDetail.Ledger.IsoCode;
+                        isReefer = topDetail.Ledger.IsReefer;
+                    }
+
+                    int targetTier = highestOccupiedTier + 1;
+                    bool isFull = targetTier > block.MaxTiers;
+
+                    slots.Add(new
+                    {
+                        Bay = b,
+                        Row = r,
+                        Tier = displayTier,
+                        Status = status,
+                        IsoCode = isoCode,
+                        IsReefer = isReefer || isReeferOnly,
+                        TargetTier = targetTier,
+                        IsFull = isFull,
+                        IsDisabled = isDisabled,
+                        IsReeferOnly = isReeferOnly
+                    });
+                }
+            }
+
+            return new
+            {
+                block.BlockId,
+                block.BlockName,
+                block.MaxBays,
+                block.MaxRows,
+                block.MaxTiers,
+                block.PreferredSizeTeu,
+                Slots = slots
+            };
         }
 
         public async Task<object?> SuggestSlotAsync(string isoCode, decimal cargoWeight, int yardId, bool isReefer)

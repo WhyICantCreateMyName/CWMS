@@ -29,9 +29,11 @@ namespace CWMS_API.Services
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var query = _context.Invoices.AsQueryable();
+            var query = _context.Invoices
+                .Include(i => i.Contract)
+                .AsQueryable();
 
-            if (customerId.HasValue) query = query.Where(i => i.CustomerId == customerId);
+            if (customerId.HasValue) query = query.Where(i => i.Contract.CustomerId == customerId);
             if (contractId.HasValue) query = query.Where(i => i.ContractId == contractId);
             if (!string.IsNullOrEmpty(status)) query = query.Where(i => i.Status == status);
 
@@ -293,7 +295,8 @@ namespace CWMS_API.Services
             if (ids == null || ids.Count == 0) return;
 
             var invoices = await _context.Invoices
-                .Include(i => i.Customer)
+                .Include(i => i.Contract)
+                    .ThenInclude(c => c.Customer)
                 .Where(i => ids.Contains(i.InvoiceId))
                 .ToListAsync();
 

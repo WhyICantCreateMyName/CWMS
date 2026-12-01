@@ -27,7 +27,7 @@ namespace CWMS_API.Services
         {
             var user = await _context.Users
                 .Include(u => u.Role)
-                .Include(u => u.DriverProfile)
+                .Include(u => u.Driver)
                 .FirstOrDefaultAsync(u => u.UserId == userId);
 
             if (user == null)
@@ -42,7 +42,7 @@ namespace CWMS_API.Services
         {
             var user = await _context.Users
                 .Include(u => u.Role)
-                .Include(u => u.DriverProfile)
+                .Include(u => u.Driver)
                 .FirstOrDefaultAsync(u => u.Username == username);
 
             if (user == null || !BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))

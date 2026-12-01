@@ -121,6 +121,14 @@ namespace CWMS_API.Controllers
             return Ok(occupancy);
         }
 
+        [HttpGet("{id}/top-tier-map")]
+        [Authorize(Roles = "Admin,Dispatcher")]
+        public async Task<IActionResult> GetTopTierMap(int id)
+        {
+            var map = await _blocksService.GetTopTierMapAsync(id);
+            return Ok(map);
+        }
+
         [HttpPost]
         public async Task<IActionResult> CreateBlock([FromBody] CreateBlockRequest request)
         {

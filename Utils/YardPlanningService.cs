@@ -110,7 +110,8 @@ namespace CWMS_API.Utils
 
             var allInventory = await _context.InventoryLedgers
                 .AsNoTracking()
-                .Where(i => blockIds.Contains(i.BlockId) && i.GateOutTime == null)
+                .Include(i => i.LedgerDetails)
+                .Where(i => i.GateOutTime == null && i.LedgerDetails.Any(d => d.EndTime == null && blockIds.Contains(d.BlockId)))
                 .ToListAsync();
 
             var allExceptions = await _context.BlockExceptions
@@ -139,22 +140,25 @@ namespace CWMS_API.Utils
                         .Select(p => p.Status)
                         .FirstOrDefault()
                 })
-                .Where(j => j.LatestStatus == "PENDING" || j.LatestStatus == "IN_PROGRESS")
+                .Where(j => j.LatestStatus == "PENDING" || j.LatestStatus == "IN_PROGRESS" || j.LatestStatus == "PICKED_UP" || j.LatestStatus == "GATE_CHECKED")
                 .ToListAsync();
 
-            // Duyệt từng pass theo thứ tự ưu tiên
-            foreach (var passBlocks in blockPasses)
+            // Duyệt toàn bộ passes để tìm ô lạnh trước (nếu là container lạnh)
+            if (isReefer)
             {
-                if (!passBlocks.Any()) continue;
-
-                // Ưu tiên reefer trước trong mỗi pass
-                if (isReefer)
+                foreach (var passBlocks in blockPasses)
                 {
+                    if (!passBlocks.Any()) continue;
                     var reeferSlot = FindSlot(passBlocks, allInventory, allExceptions, allPendingJobs,
                         containerSizeMap, cargoWeight, is40ftOrMore, is45ft, requireReefer: true);
                     if (reeferSlot != null) return reeferSlot;
                 }
+            }
 
+            // Nếu không phải container lạnh, hoặc không tìm thấy ô lạnh nào trống, duyệt lại các pass để tìm ô thường
+            foreach (var passBlocks in blockPasses)
+            {
+                if (!passBlocks.Any()) continue;
                 var slot = FindSlot(passBlocks, allInventory, allExceptions, allPendingJobs,
                     containerSizeMap, cargoWeight, is40ftOrMore, is45ft, requireReefer: false);
                 if (slot != null) return slot;
@@ -205,7 +209,9 @@ namespace CWMS_API.Utils
                         containerSizeMap.TryGetValue(inv.IsoCode, out var sizeType);
                         occupiedMap.Add(new OccupiedEntry
                         {
-                            Bay = bay, Row = row, Tier = tier,
+                            Bay = bay,
+                            Row = row,
+                            Tier = tier,
                             Weight = inv.CargoWeight,
                             LengthFt = GetLengthFt(sizeType),
                             BlockedAround = inv.BlockedAround
@@ -230,7 +236,9 @@ namespace CWMS_API.Utils
                         containerSizeMap.TryGetValue((string)job.IsoCode, out var sizeType);
                         occupiedMap.Add(new OccupiedEntry
                         {
-                            Bay = bay, Row = row, Tier = tier,
+                            Bay = bay,
+                            Row = row,
+                            Tier = tier,
                             Weight = (decimal)(job.CargoWeight ?? 0),
                             LengthFt = GetLengthFt(sizeType),
                             BlockedAround = false // pending jobs chưa có blocked_around
@@ -291,8 +299,30 @@ namespace CWMS_API.Utils
 
                         foreach (int t in tierRange)
                         {
-                            bool isOccupied = occupiedMap.Any(x => x.Bay == b && x.Row == r && x.Tier == t);
-                            if (isOccupied) continue;
+                            // 1. Kiểm tra bản thân ô bay có bị chiếm dụng không
+                            bool isOccupiedDirect = occupiedMap.Any(x => x.Bay == b && x.Row == r && x.Tier == t);
+                            if (isOccupiedDirect) continue;
+
+                            // 2. Kiểm tra va chạm chéo (overlap) tránh đè lên các container kích thước khác
+                            if (is40ftOrMore)
+                            {
+                                // Nếu cont 40ft+: Hai ô 20ft bên cạnh (b-1, b+1) cùng Row/Tier phải trống
+                                bool hasNeighborCollision = occupiedMap.Any(x =>
+                                    x.Row == r && x.Tier == t &&
+                                    (x.Bay == b - 1 || x.Bay == b + 1)
+                                );
+                                if (hasNeighborCollision) continue;
+                            }
+                            else
+                            {
+                                // Nếu cont 20ft: Các ô chẵn bên cạnh (b-1, b+1) không được chứa cont 40ft+
+                                bool has40ftNeighborCollision = occupiedMap.Any(x =>
+                                    x.Row == r && x.Tier == t &&
+                                    (x.Bay == b - 1 || x.Bay == b + 1) &&
+                                    x.LengthFt >= 40
+                                );
+                                if (has40ftNeighborCollision) continue;
+                            }
 
                             // Fix B: kiểm tra slot có bị outer-block bởi 45ft lân cận không
                             if (blockedSurroundingSet.Contains((b, r, t))) continue;
@@ -350,6 +380,215 @@ namespace CWMS_API.Utils
                 bay >= e.FromBay && bay <= e.ToBay &&
                 row >= e.FromRow && row <= e.ToRow);
             return overrideExc?.WeightLimitOverride ?? block.DefaultStackWeightLimit;
+        }
+
+        // ---------------------------------------------------------------------------
+        // Helpers dùng chung cho GetOptimalSlot và ScheduleRepositionJobsAsync
+        // ---------------------------------------------------------------------------
+
+        /// <summary>Parse JSON OccupiedPos → (bay, row, tier). Trả về null nếu lỗi.</summary>
+        private static (int bay, int row, int tier)? ParsePos(string? json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            try
+            {
+                var el = JsonSerializer.Deserialize<JsonElement>(json);
+                int bay = el.TryGetProperty("bay", out var b) ? b.GetInt32() :
+                           el.TryGetProperty("Bay", out var B) ? B.GetInt32() : 0;
+                int row = el.TryGetProperty("row", out var r) ? r.GetInt32() :
+                           el.TryGetProperty("Row", out var R) ? R.GetInt32() : 0;
+                int tier = el.TryGetProperty("tier", out var t) ? t.GetInt32() :
+                           el.TryGetProperty("Tier", out var T) ? T.GetInt32() : 0;
+                return (bay, row, tier);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// Xây tập (bay, row, tier) bị block vật lý bởi phần nhô ra của container 45ft lân cận
+        /// (outer odd bay ±3 so với even bay của 45ft).
+        /// </summary>
+        private static HashSet<(int bay, int row, int tier)> BuildBlockedSurroundingSet(
+            IEnumerable<InventoryLedgerDetail> detailsInBlock, int maxBays)
+        {
+            var set = new HashSet<(int, int, int)>();
+            foreach (var d in detailsInBlock.Where(x => x.BlockedAround))
+            {
+                var p = ParsePos(d.OccupiedPos);
+                if (p == null || p.Value.bay == 0) continue;
+                int e = p.Value.bay, r = p.Value.row, t = p.Value.tier;
+                foreach (int outerBay in new[] { e - 3, e + 3 })
+                    if (outerBay >= 1 && outerBay <= maxBays)
+                        set.Add((outerBay, r, t));
+            }
+            return set;
+        }
+
+        /// <summary>
+        /// Trả về danh sách bay lân cận theo thứ tự ưu tiên dịch chuyển,
+        /// dựa trên loại block (40ft+ hay 20ft) và kích thước container.
+        /// </summary>
+        private static IEnumerable<int> GetNeighborBays(int bay, decimal preferredSizeTeu, bool is40ftOrMore)
+        {
+            if (preferredSizeTeu >= 2.0m)
+                // Block 40ft+: đánh số tuần tự 1, 2, 3...
+                return new[] { bay, bay - 1, bay + 1, bay - 2, bay + 2, bay - 3, bay + 3 };
+
+            // Block 20ft
+            return is40ftOrMore
+                // Container 2TEU vào block 1TEU: bay % 4 == 2 (2, 6, 10...) → lệch 4
+                ? new[] { bay, bay - 4, bay + 4, bay - 8, bay + 8, bay - 12, bay + 12 }
+                // Container 1TEU vào block 1TEU: bay lẻ → lệch chẵn
+                : new[] { bay, bay - 2, bay + 2, bay - 4, bay + 4, bay - 6, bay + 6 };
+        }
+
+        // ---------------------------------------------------------------------------
+
+        /// <summary>
+        /// Tạo REPOSITION jobs cho các container nằm trên container vừa được PICKED_UP (GATEOUT).
+        /// Method chỉ add entity vào DbContext – caller phải gọi SaveChangesAsync().
+        /// </summary>
+        public async Task ScheduleRepositionJobsAsync(InventoryLedgerDetail activeDetail, int? yardId)
+        {
+            var rootPos = ParsePos(activeDetail.OccupiedPos);
+            if (rootPos == null || rootPos.Value.bay == 0) return;
+
+            int bay = rootPos.Value.bay, row = rootPos.Value.row, tier = rootPos.Value.tier;
+
+            // Load toàn bộ container đang ACTIVE trong block (kèm Ledger để lấy IsoCode, CargoWeight…)
+            var activeDetailsInBlock = await _context.InventoryLedgerDetails
+                .Include(d => d.Ledger)
+                .Where(d => d.EndTime == null && d.BlockId == activeDetail.BlockId && d.Status == "ACTIVE")
+                .ToListAsync();
+
+            // Tìm các container nằm trên container vừa bị gắp (cùng bay/row, tier cao hơn)
+            var detailsToShift = activeDetailsInBlock
+                .Select(d => new { Detail = d, Pos = ParsePos(d.OccupiedPos) })
+                .Where(x => x.Pos.HasValue
+                         && x.Pos.Value.bay == bay
+                         && x.Pos.Value.row == row
+                         && x.Pos.Value.tier > tier)
+                .OrderByDescending(x => x.Pos!.Value.tier)
+                .Select(x => x.Detail)
+                .ToList();
+
+            if (!detailsToShift.Any()) return;
+
+            var block = await _context.Blocks.FindAsync(activeDetail.BlockId);
+            if (block == null) return;
+
+            // (bay, row) → max tier hiện tại – dùng để cập nhật trạng thái trong vòng lặp
+            var occupiedSlots = activeDetailsInBlock
+                .Select(d => ParsePos(d.OccupiedPos))
+                .Where(p => p.HasValue && p!.Value.bay > 0 && p.Value.row > 0)
+                .GroupBy(p => (p!.Value.bay, p.Value.row))
+                .ToDictionary(g => g.Key, g => g.Max(p => p!.Value.tier));
+
+            var blockedSurroundingSet = BuildBlockedSurroundingSet(activeDetailsInBlock, block.MaxBays);
+
+            int restackTierCounter = 1;
+
+            foreach (var d in detailsToShift)
+            {
+                // Xác định kích thước thực tế của container cần dịch chuyển
+                var containerToShift = await _context.Containers
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.IsoCode == d.Ledger.IsoCode);
+
+                int lengthFt = GetLengthFt(containerToShift?.SizeType);
+                bool isShift40ftOrMore = lengthFt >= 40;
+                bool isShift45ft = lengthFt >= 45;
+
+                var neighborBays = GetNeighborBays(bay, block.PreferredSizeTeu, isShift40ftOrMore);
+
+                bool slotFound = false;
+                int targetBay = 0, targetRow = 0, targetTier = 0;
+
+                foreach (var nb in neighborBays)
+                {
+                    if (nb < 1 || nb > block.MaxBays) continue;
+
+                    // 45ft: ưu tiên row có stack cao nhất để giảm blocked_around
+                    IEnumerable<int> rowRange = Enumerable.Range(1, block.MaxRows);
+                    if (isShift45ft)
+                        rowRange = rowRange.OrderByDescending(nr =>
+                            occupiedSlots.GetValueOrDefault((nb, nr), 0));
+
+                    foreach (int nr in rowRange)
+                    {
+                        if (nb == bay && nr == row) continue;
+
+                        var slotKey = (bay: nb, row: nr);
+                        int currentMaxTier = occupiedSlots.GetValueOrDefault(slotKey, 0);
+                        if (currentMaxTier >= block.MaxTiers) continue;
+
+                        int nextTier = currentMaxTier + 1;
+                        if (blockedSurroundingSet.Contains((nb, nr, nextTier))) continue;
+
+                        targetBay = nb;
+                        targetRow = nr;
+                        targetTier = nextTier;
+                        slotFound = true;
+                        occupiedSlots[slotKey] = targetTier; // phản ánh vị trí vừa cấp phát
+                        break;
+                    }
+                    if (slotFound) break;
+                }
+
+                if (!slotFound) { targetBay = bay; targetRow = 0; targetTier = 0; }
+
+                // --- Tạo lệnh REPOSITION dịch chuyển ---
+                var shiftJob = new JobOrder
+                {
+                    JobId = Guid.NewGuid(),
+                    JobType = JobOrderType.REPOSITION,
+                    IsoCode = d.Ledger.IsoCode,
+                    YardId = yardId,
+                    BlockId = activeDetail.BlockId,
+                    ContractId = d.Ledger.ContractId,
+                    CargoWeight = d.Ledger.CargoWeight,
+                    IsReefer = d.Ledger.IsReefer,
+                    Status = JobOrderStatus.PENDING,
+                    CreateAt = DateTime.UtcNow,
+                    OccupiedPos = JsonSerializer.Serialize(new { bay = targetBay, row = targetRow, tier = targetTier })
+                };
+                _context.JobOrders.Add(shiftJob);
+                _context.JobProgresses.Add(new JobProgress
+                {
+                    ProgressId = Guid.NewGuid(),
+                    JobId = shiftJob.JobId,
+                    Status = JobOrderStatus.PENDING,
+                    CompletedAt = DateTime.UtcNow
+                });
+
+                // Nếu không tìm được slot trống, tạo thêm lệnh restack về cùng bay/row
+                if (!slotFound)
+                {
+                    var restackJob = new JobOrder
+                    {
+                        JobId = Guid.NewGuid(),
+                        JobType = JobOrderType.REPOSITION,
+                        IsoCode = d.Ledger.IsoCode,
+                        YardId = yardId,
+                        BlockId = activeDetail.BlockId,
+                        ContractId = d.Ledger.ContractId,
+                        CargoWeight = d.Ledger.CargoWeight,
+                        IsReefer = d.Ledger.IsReefer,
+                        Status = JobOrderStatus.PENDING,
+                        CreateAt = DateTime.UtcNow.AddSeconds(1),
+                        OccupiedPos = JsonSerializer.Serialize(new { bay, row, tier = restackTierCounter })
+                    };
+                    _context.JobOrders.Add(restackJob);
+                    _context.JobProgresses.Add(new JobProgress
+                    {
+                        ProgressId = Guid.NewGuid(),
+                        JobId = restackJob.JobId,
+                        Status = JobOrderStatus.PENDING,
+                        CompletedAt = DateTime.UtcNow.AddSeconds(1)
+                    });
+                    restackTierCounter++;
+                }
+            }
         }
     }
 }

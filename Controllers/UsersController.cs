@@ -93,7 +93,27 @@ namespace CWMS_API.Controllers
                 u.Status,
                 u.CreateAt,
                 Role = new { u.Role.RoleId, u.Role.RoleName },
-                Vehicle = u.DriverProfile?.Vehicle != null ? new { u.DriverProfile.Vehicle.VehicleId, u.DriverProfile.Vehicle.LicensePlate, u.DriverProfile.Vehicle.VehicleType } : null
+                Vehicle = u.Driver?.Vehicle != null ? new { u.Driver.Vehicle.VehicleId, u.Driver.Vehicle.LicensePlate, u.Driver.Vehicle.VehicleType } : null,
+                Driver = u.Driver != null ? new 
+                { 
+                    u.Driver.DriverId, 
+                    u.Driver.IsInternal, 
+                    u.Driver.UserId, 
+                    u.Driver.FullName, 
+                    u.Driver.Phone, 
+                    u.Driver.IdNumber, 
+                    u.Driver.VehicleId 
+                } : null,
+                DriverInfo = u.Driver != null ? new 
+                { 
+                    u.Driver.DriverId, 
+                    u.Driver.IsInternal, 
+                    u.Driver.UserId, 
+                    u.Driver.FullName, 
+                    u.Driver.Phone, 
+                    u.Driver.IdNumber, 
+                    u.Driver.VehicleId 
+                } : null
             });
 
             return Ok(new { total, page, limit, data = formattedItems });

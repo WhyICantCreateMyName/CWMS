@@ -27,5 +27,5 @@ public partial class User
     public virtual Role Role { get; set; } = null!;
 
     // Tài xế nội bộ trỏ vào User thông qua bảng drivers (drivers.user_id → users)
-    public virtual Driver? DriverProfile { get; set; }
+    public virtual Driver? Driver { get; set; }
 }

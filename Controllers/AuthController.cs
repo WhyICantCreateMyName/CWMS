@@ -80,15 +80,15 @@ namespace CWMS_API.Controllers
                 user.CreateAt,
                 user.Role,
                 user.DeviceToken,
-                DriverInfo = user.DriverProfile != null ? new
+                DriverInfo = user.Driver != null ? new
                 {
-                    user.DriverProfile.DriverId,
-                    user.DriverProfile.IsInternal,
-                    user.DriverProfile.UserId,
-                    user.DriverProfile.FullName,
-                    user.DriverProfile.Phone,
-                    user.DriverProfile.IdNumber,
-                    user.DriverProfile.VehicleId
+                    user.Driver.DriverId,
+                    user.Driver.IsInternal,
+                    user.Driver.UserId,
+                    user.Driver.FullName,
+                    user.Driver.Phone,
+                    user.Driver.IdNumber,
+                    user.Driver.VehicleId
                 } : null
             });
         }
@@ -118,15 +118,15 @@ namespace CWMS_API.Controllers
                         user.CreateAt,
                         user.Role,
                         DeviceToken = request.DeviceToken,
-                        DriverInfo = user.DriverProfile != null ? new
+                        DriverInfo = user.Driver != null ? new
                         {
-                            user.DriverProfile.DriverId,
-                            user.DriverProfile.IsInternal,
-                            user.DriverProfile.UserId,
-                            user.DriverProfile.FullName,
-                            user.DriverProfile.Phone,
-                            user.DriverProfile.IdNumber,
-                            user.DriverProfile.VehicleId
+                            user.Driver.DriverId,
+                            user.Driver.IsInternal,
+                            user.Driver.UserId,
+                            user.Driver.FullName,
+                            user.Driver.Phone,
+                            user.Driver.IdNumber,
+                            user.Driver.VehicleId
                         } : null
                     }
                 });
@@ -157,15 +157,15 @@ namespace CWMS_API.Controllers
                     user.Status,
                     user.CreateAt,
                     user.Role,
-                    DriverInfo = user.DriverProfile != null ? new
+                    DriverInfo = user.Driver != null ? new
                     {
-                        user.DriverProfile.DriverId,
-                        user.DriverProfile.IsInternal,
-                        user.DriverProfile.UserId,
-                        user.DriverProfile.FullName,
-                        user.DriverProfile.Phone,
-                        user.DriverProfile.IdNumber,
-                        user.DriverProfile.VehicleId
+                        user.Driver.DriverId,
+                        user.Driver.IsInternal,
+                        user.Driver.UserId,
+                        user.Driver.FullName,
+                        user.Driver.Phone,
+                        user.Driver.IdNumber,
+                        user.Driver.VehicleId
                     } : null
                 }
             });

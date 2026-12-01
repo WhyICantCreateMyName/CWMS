@@ -9,7 +9,8 @@ namespace CWMS_API.Controllers
         [HttpGet("download")]
         public IActionResult DownloadFile([FromQuery]string path)
         {
-            var filePath = Path.Combine("E:\\DATN\\Image", path);
+            var cleanPath = (path ?? "").TrimStart('/', '\\');
+            var filePath = Path.Combine("E:\\DATN\\Image", cleanPath);
 
             if (!System.IO.File.Exists(filePath))
             {

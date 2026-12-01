@@ -14,19 +14,22 @@ namespace CWMS_API.Controllers
     {
         private readonly Services.JobOrders _jobOrdersService;
         private readonly Services.Invoices _invoiceService;
+        private readonly DBContext _dbContext;
 
         public GatesController(
             Services.JobOrders jobOrdersService,
-            Services.Invoices invoiceService)
+            Services.Invoices invoiceService,
+            DBContext dbContext)
         {
             _jobOrdersService = jobOrdersService;
             _invoiceService = invoiceService;
+            _dbContext = dbContext;
         }
 
         [HttpGet("verify-container/{isoCode}")]
         public async Task<IActionResult> VerifyContainer(string isoCode)
         {
-            var (_, items) = await _jobOrdersService.GetJobOrdersAsync(1, 1, isoCode, null, "PENDING,IN_PROGRESS,YARD_CHECKED", null);
+            var (_, items) = await _jobOrdersService.GetJobOrdersAsync(1, 1, isoCode: isoCode, status: "PENDING,IN_PROGRESS,YARD_CHECKED,PICKED_UP");
             var job = items.FirstOrDefault();
 
             if (job == null)
@@ -91,8 +94,50 @@ namespace CWMS_API.Controllers
             });
         }
 
+        private async Task SaveContainerEirsAsync(string isoCode, string? eirsJson, List<IFormFile>? eirImages)
+        {
+            if (string.IsNullOrEmpty(eirsJson)) return;
+
+            try
+            {
+                var options = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                var items = System.Text.Json.JsonSerializer.Deserialize<List<EirItemRequest>>(eirsJson, options);
+                if (items == null || items.Count == 0) return;
+
+                foreach (var item in items)
+                {
+                    string? imageUrl = null;
+                    if (item.ImageIndex.HasValue && eirImages != null && item.ImageIndex.Value >= 0 && item.ImageIndex.Value < eirImages.Count)
+                    {
+                        var file = eirImages[item.ImageIndex.Value];
+                        var ext = Path.GetExtension(file.FileName);
+                        var fileName = $"{isoCode}_{DateTime.UtcNow.Ticks}_{item.ImageIndex.Value}{ext}";
+                        await FileHelper.SaveFileAsync(file, "Eir", fileName);
+                        imageUrl = $"/Eir/{fileName}";
+                    }
+
+                    var eir = new ContainerEir
+                    {
+                        IsoCode = isoCode,
+                        DamageType = item.DamageType,
+                        Description = item.Description,
+                        ImageUrl = imageUrl,
+                        CreatedAt = DateTime.UtcNow
+                    };
+
+                    _dbContext.ContainerEirs.Add(eir);
+                }
+
+                await _dbContext.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                throw new AppException("Lỗi định dạng danh sách EIR: " + ex.Message, System.Net.HttpStatusCode.BadRequest);
+            }
+        }
+
         [HttpPost("check-in")]
-        public async Task<IActionResult> GateCheckIn([FromBody] GateCheckInRequest request)
+        public async Task<IActionResult> GateCheckIn([FromForm] GateCheckInRequest request)
         {
             var job = await _jobOrdersService.GateCheckInAsync(
                 request.JobId,
@@ -100,16 +145,33 @@ namespace CWMS_API.Controllers
                 request.LicensePlate
             );
 
+            await SaveContainerEirsAsync(job.IsoCode, request.EirsJson, request.EirImages);
+
             return Ok(new { message = "Xác nhận vào cổng thành công.", status = job.Status });
         }
 
         [HttpPost("check-out")]
-        public async Task<IActionResult> GateCheckOut([FromBody] GateCheckOutRequest request)
+        [Authorize(Roles = "Admin,Gatekeeper")]
+        public async Task<IActionResult> GateCheckOut([FromForm] GateCheckOutRequest request)
         {
             try
             {
-                // 1. Complete the GateOut job — trả về LedgerId vừa được đóng sổ
-                var exportedLedgerId = await _jobOrdersService.CompleteJobAsync(request.JobId);
+                var job = await _jobOrdersService.GetJobOrderByIdAsync(request.JobId);
+
+                if (request.Signature != null)
+                {
+                    var ext = Path.GetExtension(request.Signature.FileName);
+                    var fileName = $"{request.JobId}{ext}";
+                    await FileHelper.SaveFileAsync(request.Signature, "", fileName);
+                }
+
+                await SaveContainerEirsAsync(job.IsoCode, request.EirsJson, request.EirImages);
+
+                // 1. GateOut check-out — trả về LedgerId vừa được đóng sổ
+                var exportedLedgerId = await _jobOrdersService.GateCheckOutJobAsync(request.JobId);
+
+                // Reload job to get updated status
+                var updatedJob = await _jobOrdersService.GetJobOrderByIdAsync(request.JobId);
 
                 // 2. Sinh hóa đơn nháp từ đúng ledger vừa được xuất
                 Invoice? invoice = null;
@@ -120,8 +182,8 @@ namespace CWMS_API.Controllers
 
                 return Ok(new
                 {
-                    message = "Xác nhận ra cổng thành công. Lệnh đã hoàn thành.",
-                    status = JobOrderStatus.COMPLETED,
+                    message = updatedJob.Status == JobOrderStatus.COMPLETED ? "Xác nhận ra cổng thành công. Lệnh đã hoàn thành." : "Xác nhận ra cổng thành công. Lệnh chuyển sang trạng thái GATE_CHECKED.",
+                    status = updatedJob.Status,
                     invoiceId = invoice?.InvoiceId,
                     invoiceNumber = invoice?.InvoiceNumber,
                     totalAmount = invoice?.TotalAmount
@@ -144,15 +206,27 @@ namespace CWMS_API.Controllers
         public string LicensePlate { get; set; } = string.Empty;
     }
 
+    public class EirItemRequest
+    {
+        public string DamageType { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public int? ImageIndex { get; set; }
+    }
+
     public class GateCheckInRequest
     {
         public Guid JobId { get; set; }
         public string? SealNo { get; set; }
         public string? LicensePlate { get; set; }
+        public string? EirsJson { get; set; }
+        public List<IFormFile>? EirImages { get; set; }
     }
 
     public class GateCheckOutRequest
     {
         public Guid JobId { get; set; }
+        public IFormFile? Signature { get; set; }
+        public string? EirsJson { get; set; }
+        public List<IFormFile>? EirImages { get; set; }
     }
 }

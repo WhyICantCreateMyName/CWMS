@@ -20,7 +20,4 @@ public partial class Customer
 
     [JsonIgnore]
     public virtual ICollection<Contract> Contracts { get; set; } = new List<Contract>();
-
-    [JsonIgnore]
-    public virtual ICollection<Invoice> Invoices { get; set; } = new List<Invoice>();
 }

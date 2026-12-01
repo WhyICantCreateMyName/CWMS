@@ -54,7 +54,7 @@ namespace CWMS_API.Services
             if (limit < 1) limit = 10;
             if (limit > _maxLimit) limit = _maxLimit;
 
-            var query = _context.Users.Include(u => u.Role).Include(u => u.DriverProfile).ThenInclude(d => d!.Vehicle).AsQueryable();
+            var query = _context.Users.Include(u => u.Role).Include(u => u.Driver).ThenInclude(d => d!.Vehicle).AsQueryable();
 
             if (!string.IsNullOrEmpty(keyword))
             {
@@ -79,11 +79,11 @@ namespace CWMS_API.Services
             {
                 if (hasVehicle.Value)
                 {
-                    query = query.Where(u => u.DriverProfile != null && u.DriverProfile.Vehicle != null);
+                    query = query.Where(u => u.Driver != null && u.Driver.Vehicle != null);
                 }
                 else
                 {
-                    query = query.Where(u => u.DriverProfile == null || u.DriverProfile.Vehicle == null);
+                    query = query.Where(u => u.Driver == null || u.Driver.Vehicle == null);
                 }
             }
 
