@@ -5,7 +5,7 @@ import useSWR, { mutate } from "swr";
 import useSWRMutation from "swr/mutation";
 import { Toast } from "@/context/ToastContext";
 
-export const useUsers = (params: QueryParams) => {
+export const useUsers = (params: UserInterface.UserQueryParams) => {
     return useSWR(
         ["users", params],
         async () => {

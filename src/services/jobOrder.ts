@@ -1,6 +1,7 @@
 import constants from '@/constants';
 import { QueryParams, JobOrderInterface } from '@/types';
 import axios from './axios';
+import { AuthorizeFormData } from '@/types/authorize';
 
 export const getJobOrders = async (queryParams: JobOrderInterface.JobOrderQueryParams) => {
     let query = '/job-order?';
@@ -44,5 +45,20 @@ export const deleteJobOrder = async (jobId: string) => {
     return await axios({
         method: 'DELETE',
         url: `/job-order/${jobId}`,
+    });
+};
+
+export const getJobByCode = async (code: string) => {
+    return await axios({
+        method: "GET",
+        url: `/job-order/authorize?code=${encodeURIComponent(code)}`,
+    });
+};
+
+export const submitAuthorize = async (code: string, form: AuthorizeFormData) => {
+    return await axios({
+        method: "POST",
+        url: "/job-order/authorize",
+        data: { code, ...form },
     });
 };

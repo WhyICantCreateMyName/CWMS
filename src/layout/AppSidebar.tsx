@@ -86,11 +86,11 @@ const AppSidebar: React.FC = () => {
         },
         {
           icon: <TableIcon />,
-          name: "Quản lý bãi container",
+          name: "Giám sát bãi",
           subItems: [
-            { name: "Giám sát bãi", path: constants.routes.dispatcher.yard },
+            { name: "Sơ đồ block", path: constants.routes.dispatcher.yard },
             { name: "Sổ cái kho", path: constants.routes.dispatcher.inventory },
-            { name: "Bản đồ bãi", path: constants.routes.dispatcher.yardMap },
+            { name: "Giám sát hành trình", path: constants.routes.dispatcher.yardMap },
           ],
         },
         {

@@ -12,14 +12,25 @@ import ComponentCard from "@/components/common/ComponentCard";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { DropdownItem } from "@/components/ui/dropdown/DropdownItem";
 import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
+import { useSearch } from "@/context/SearchContext";
 
 export default function CargoTypeTable() {
+    const { searchQuery, setIsVisible, setPlaceholder, setSearchQuery } = useSearch();
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: cargoTypes, isLoading, error, mutate } = useCargoTypes({ page, status, limit });
+    const { data: cargoTypes, isLoading, error, mutate } = useCargoTypes({ page, status, limit, keyword: searchQuery });
+
+    useEffect(() => {
+        setIsVisible(true);
+        setPlaceholder("Tìm kiếm loại hàng theo tên, mô tả...");
+        return () => {
+            setIsVisible(false);
+            setSearchQuery("");
+        };
+    }, []);
 
     const [optIndex, setOptIndex] = useState(0);
     const option = (

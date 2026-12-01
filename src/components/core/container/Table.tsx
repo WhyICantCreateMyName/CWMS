@@ -12,14 +12,25 @@ import ComponentCard from "@/components/common/ComponentCard";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { DropdownItem } from "@/components/ui/dropdown/DropdownItem";
 import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
+import { useSearch } from "@/context/SearchContext";
 
 export default function ContainerTable() {
+    const { searchQuery, setIsVisible, setPlaceholder, setSearchQuery } = useSearch();
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: containers, isLoading, error, mutate } = useContainers({ page, status, limit });
+    const { data: containers, isLoading, error, mutate } = useContainers({ page, status, limit, keyword: searchQuery });
+
+    useEffect(() => {
+        setIsVisible(true);
+        setPlaceholder("Tìm kiếm container theo số ISO Code...");
+        return () => {
+            setIsVisible(false);
+            setSearchQuery("");
+        };
+    }, []);
 
 
 

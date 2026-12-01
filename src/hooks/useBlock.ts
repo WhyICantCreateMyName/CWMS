@@ -14,6 +14,7 @@ export const useBlocks = (yardId: number) => {
         {
             dedupingInterval: 10000,
             revalidateOnFocus: false,
+            revalidateIfStale: false,
         }
     )
 }
@@ -37,7 +38,8 @@ export const useBlockOccupancy = (blockId: number) => {
         },
         {
             revalidateOnFocus: false,
-            dedupingInterval: 5000
+            dedupingInterval: 5000,
+            revalidateIfStale: false,
         }
     )
 }

@@ -52,3 +52,10 @@ export const getBlockStatistic = async (yardId: number) => {
         url: `/block/statistic/${yardId}`,
     });
 };
+
+export const getBlockTopTierMap = async (blockId: number) => {
+    return await axios({
+        method: 'GET',
+        url: `/block/${blockId}/top-tier-map`,
+    });
+};

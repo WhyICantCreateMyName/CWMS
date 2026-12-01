@@ -24,8 +24,10 @@ export interface BlockOccupancy {
   maxRows: number;
   maxTiers: number;
   totalSlots: number;
+  preferredSizeTeu: number;   // 1.0 = 20ft | 2.0 = 40ft | 2.25 = 45ft
   capacityTeu: number;
   occupiedTeu: number;
   occupancyRate: number;          // 0 – 100 (%)
   containerCounts: ContainerCountBySize[];
 }
+

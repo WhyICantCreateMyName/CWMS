@@ -1,16 +1,36 @@
 import React, { useState } from "react";
-import { AlertTriangle, ArrowRight, Ban, Loader2, Plug, Receipt } from "lucide-react";
+import { AlertTriangle, ArrowRight, Ban, Loader2, Plug, Receipt, Package } from "lucide-react";
 import Link from "next/link";
 
-export default function Slot({ bay, row, tier, exception, slotData, warningInfo, inventories, setBillingLedgerId }: any) {
+interface SlotProps {
+    bay: number;
+    row: number;
+    tier: number;
+    exception?: any;
+    slotData?: {
+        status: "Occupied" | "PENDING" | "IN_PROGRESS" | "GATE_CHECKED" | "PICKED_UP";
+        isoCode: string;
+        isPlaceholder?: boolean;
+    };
+    warningInfo?: any;
+    inventories: any[];
+    setBillingLedgerId: (id: string | null) => void;
+    is40ft?: boolean;
+    /** Physical odd bay numbers flanking this 40ft slot */
+    oddBayLeft?: number;
+    oddBayRight?: number;
+}
+
+export default function Slot({ bay, row, tier, exception, slotData, warningInfo, inventories, setBillingLedgerId, is40ft, oddBayLeft, oddBayRight }: SlotProps) {
     const [isHovered, setIsHovered] = useState(false);
     const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
 
     const isDisabled = exception?.type === "DISABLED";
     const isReefer = exception?.type === "REEFER_ONLY";
     const isOccupied = slotData?.status === "Occupied";
-    const isPending = slotData?.status === "PENDING" || slotData?.status === "IN_PROGRESS";
+    const isPending = slotData?.status === "PENDING" || slotData?.status === "IN_PROGRESS" || slotData?.status === "GATE_CHECKED" || slotData?.status === "PICKED_UP";
     const isPlaceholder = slotData?.isPlaceholder;
+    const isEmpty = !isOccupied && !isPending && !isDisabled;
 
     const handleMouseEnter = (e: React.MouseEvent) => {
         const r = e.currentTarget.getBoundingClientRect();
@@ -33,21 +53,38 @@ export default function Slot({ bay, row, tier, exception, slotData, warningInfo,
 
         if (isReefer) {
             slotClasses += "border-[2px] border-blue-500 dark:border-blue-400 shadow-[inset_0_0_4px_rgba(59,130,246,0.5)] ";
+        } else if (is40ft && isOccupied) {
+            slotClasses += "border border-success-600 border-l-4 border-l-success-700 ";
         } else {
             slotClasses += isOccupied ? "border border-success-600 " :
                 isPending ? "border border-warning-400 " :
-                    "border border-gray-100 dark:border-gray-800 hover:border-brand-500/50 ";
+                    is40ft && isEmpty ? "border border-dashed border-gray-300 dark:border-gray-600 " :
+                        "border border-gray-100 dark:border-gray-800 hover:border-brand-500/50 ";
         }
 
         if (warningInfo) slotClasses += "animate-heartbeat ";
     }
 
+    const fmt = (n: number) => `B${n < 10 ? `0${n}` : n}`;
+    const posLabel = is40ft && oddBayLeft && oddBayRight
+        ? `${fmt(oddBayLeft)}·${fmt(oddBayRight)}-R${row}-T${tier} (40ft)`
+        : `${fmt(bay)}-R${row}-T${tier}`;
+
     return (
         <div
             onMouseEnter={handleMouseEnter}
             onMouseLeave={() => setIsHovered(false)}
-            className={`group relative flex-1 h-8 rounded-sm transition-all flex items-center justify-center hover:z-50 ${slotClasses} ${isPlaceholder ? 'cursor-wait' : ''}`}
+            className={`group relative w-full h-8 rounded-sm transition-all flex items-center justify-center hover:z-50 ${slotClasses} ${isPlaceholder ? 'cursor-wait' : ''}`}
         >
+            {is40ft && isOccupied && !isPlaceholder && (
+                <span className="absolute left-1.5 text-[7px] font-black text-white/80 tracking-wider uppercase select-none">40</span>
+            )}
+            {is40ft && isEmpty && !isPlaceholder && !isDisabled && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="w-[calc(100%-8px)] h-[1px] bg-gray-200 dark:bg-gray-700 opacity-60" />
+                </div>
+            )}
+
             {isHovered && rect && (
                 <div
                     className="fixed z-[100] bg-gray-900/95 backdrop-blur-md text-white text-[10px] px-3 py-2 rounded-xl whitespace-nowrap shadow-2xl border border-white/10 w-max transition-all duration-150 flex flex-col gap-2 pointer-events-auto"
@@ -62,10 +99,15 @@ export default function Slot({ bay, row, tier, exception, slotData, warningInfo,
                     }}
                 >
                     <div className="flex flex-col">
-                        <span className="font-bold text-gray-400 text-[9px] uppercase tracking-wider">Vị trí: B{bay}-R{row}-T{tier}</span>
+                        <span className="font-bold text-gray-400 text-[9px] uppercase tracking-wider">Vị trí: {posLabel}</span>
+                        {is40ft && (
+                            <span className="text-brand-400 text-[9px] font-bold flex items-center gap-1">
+                                <Package size={10} /> Ô 40ft / 45ft (2 TEU)
+                            </span>
+                        )}
                         {isDisabled && <span className="text-red-400 font-bold"> (CẤM ĐẶT)</span>}
                         {isReefer && <span className="text-blue-400 font-bold flex items-center gap-1"><Plug size={10} /> Nguồn Lạnh</span>}
-                        
+
                         {isPlaceholder ? (
                             <div className="flex items-center gap-2 mt-1 text-brand-400 animate-pulse">
                                 <Loader2 size={12} className="animate-spin" />
@@ -75,7 +117,9 @@ export default function Slot({ bay, row, tier, exception, slotData, warningInfo,
                             <>
                                 {slotData?.isoCode && <span className="text-brand-400 font-black">Container: {slotData.isoCode}</span>}
                                 {warningInfo && <span className="text-red-500 font-bold animate-pulse">CẢNH BÁO: {warningInfo.warningMessage}</span>}
-                                {isPending && <span className="text-warning-400 italic"> (Đang di chuyển)</span>}
+                                {slotData?.status === "GATE_CHECKED" && <span className="text-warning-400 italic"> (Chờ hạ bãi)</span>}
+                                {slotData?.status === "PICKED_UP" && <span className="text-warning-400 italic"> (Đang di chuyển)</span>}
+                                {(slotData?.status === "PENDING" || slotData?.status === "IN_PROGRESS") && <span className="text-warning-400 italic"> (Đang di chuyển)</span>}
                             </>
                         )}
                     </div>

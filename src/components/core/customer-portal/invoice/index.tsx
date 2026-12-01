@@ -2,7 +2,7 @@
 
 import { useAuthContext } from "@/context/AuthContext";
 import usePortalInvoices from "@/hooks/usePortalInvoices";
-import { RotateCw } from "lucide-react";
+import { RotateCw, Receipt, CheckCircle, CreditCard } from "lucide-react";
 import React from "react";
 
 interface PortalInvoice {
@@ -42,12 +42,26 @@ export default function PortalInvoicesList() {
         }).format(val);
     };
 
+    // Hàm chuyển dịch trạng thái sang tiếng Việt
+    const getStatusLabel = (status: string) => {
+        switch (status?.toUpperCase()) {
+            case "UNPAID":
+                return "Chưa thanh toán";
+            case "DRAFT":
+                return "Bản nháp";
+            case "PAID":
+                return "Đã thanh toán";
+            default:
+                return "Chưa rõ";
+        }
+    };
+
     if (isAuthLoading || isLoading) {
         return (
             <div className="flex items-center justify-center min-h-[400px]">
                 <div className="flex flex-col items-center gap-3">
                     <div className="w-10 h-10 border-4 border-blue-600 rounded-full border-t-transparent animate-spin"></div>
-                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Đang tải dữ liệu hóa đơn...</p>
+                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400">Đang tải danh sách hóa đơn...</p>
                 </div>
             </div>
         );
@@ -56,7 +70,7 @@ export default function PortalInvoicesList() {
     if (!user) {
         return (
             <div className="p-6 text-center">
-                <div className="max-w-md mx-auto p-8 bg-white border rounded-2xl dark:bg-gray-dark dark:border-gray-800">
+                <div className="max-w-md mx-auto p-8 bg-white border rounded-2xl dark:bg-gray-dark dark:border-gray-800 shadow-sm">
                     <p className="text-red-500 font-medium mb-4">Vui lòng đăng nhập Cổng khách hàng để truy cập trang này.</p>
                     <a href="/portal-login" className="inline-block px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium">
                         Đi tới trang Đăng nhập
@@ -69,7 +83,7 @@ export default function PortalInvoicesList() {
     if (user.role?.roleName !== "Customer") {
         return (
             <div className="p-6 text-center">
-                <div className="max-w-md mx-auto p-8 bg-white border rounded-2xl dark:bg-gray-dark dark:border-gray-800">
+                <div className="max-w-md mx-auto p-8 bg-white border rounded-2xl dark:bg-gray-dark dark:border-gray-800 shadow-sm">
                     <p className="text-amber-500 font-medium mb-4">Quyền truy cập bị hạn chế. Trang này chỉ dành riêng cho Khách hàng doanh nghiệp.</p>
                 </div>
             </div>
@@ -79,40 +93,41 @@ export default function PortalInvoicesList() {
     return (
         <div className="p-6 max-w-7xl mx-auto space-y-6">
             {/* Header section */}
-            <div className="flex flex-col gap-2 md:flex-row md:justify-between md:items-center">
+            <div className="flex flex-col gap-3 md:flex-row md:justify-between md:items-center">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-800 dark:text-white/95">Hóa đơn chưa thanh toán</h1>
+                    <h1 className="text-2xl font-bold text-gray-800 dark:text-white/95 flex items-center gap-2">
+                        <Receipt className="w-7 h-7 text-blue-600" />
+                        Hóa đơn chưa thanh toán
+                    </h1>
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                        Quản lý và thực hiện thanh toán gộp cho các hóa đơn điện tử của <span className="font-semibold text-blue-600 dark:text-blue-400">{user.fullName}</span>
+                        Quản lý và thực hiện thanh toán trực tuyến cho các hóa đơn dịch vụ của <span className="font-bold text-blue-600 dark:text-blue-400">{user.fullName}</span>
                     </p>
                 </div>
                 <button
                     onClick={mutate}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 active:bg-gray-100 transition-colors"
+                    className="self-end md:self-auto inline-flex items-center justify-center p-2.5 border border-gray-200 dark:border-gray-800 rounded-xl text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 active:bg-gray-100 transition-all shadow-sm"
                 >
-                    <RotateCw className="w-4 h-4" />
+                    <RotateCw className="w-5 h-5" />
                 </button>
             </div>
 
             {/* Invoices List */}
             {invoices.length === 0 ? (
-                <div className="p-12 text-center bg-white border border-gray-100 rounded-2xl dark:border-gray-800 dark:bg-gray-dark shadow-theme-sm">
-                    <div className="inline-flex items-center justify-center w-16 h-16 mb-4 rounded-full bg-green-50 text-green-600 dark:bg-green-900/20 dark:text-green-400">
-                        <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
+                <div className="p-16 text-center bg-white border border-gray-100 rounded-3xl dark:border-gray-800 dark:bg-gray-dark shadow-sm">
+                    <div className="inline-flex items-center justify-center w-16 h-16 mb-4 rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400">
+                        <CheckCircle className="w-9 h-9" />
                     </div>
-                    <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-1">Tuyệt vời! Không có hóa đơn chưa thanh toán</h3>
+                    <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-1.5">Tuyệt vời! Không có hóa đơn chưa thanh toán</h3>
                     <p className="text-sm text-gray-500 dark:text-gray-400">Tất cả các hóa đơn dịch vụ của quý khách đã được thanh toán hoàn tất.</p>
                 </div>
             ) : (
                 <div className="space-y-6">
                     {/* Table View */}
-                    <div className="overflow-hidden bg-white border border-gray-100 rounded-2xl dark:border-gray-800 dark:bg-gray-dark shadow-theme-sm">
+                    <div className="overflow-hidden bg-white border border-slate-100 rounded-[24px] dark:border-gray-800 dark:bg-gray-dark shadow-sm">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
                                 <thead>
-                                    <tr className="border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-white/2">
+                                    <tr className="border-b border-slate-100 dark:border-gray-800 bg-slate-50/70 dark:bg-white/2">
                                         <th className="p-4 w-12 text-center">
                                             <input
                                                 type="checkbox"
@@ -121,12 +136,12 @@ export default function PortalInvoicesList() {
                                                 className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
                                             />
                                         </th>
-                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300">Số hóa đơn</th>
+                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300">Mã hóa đơn</th>
                                         <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300">Ngày phát hành</th>
                                         <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300">Hạn thanh toán</th>
-                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300 text-right">Chưa thuế (Subtotal)</th>
-                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300 text-right">Thuế VAT (8%)</th>
-                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300 text-right">Tổng tiền</th>
+                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300 text-right">Tiền trước thuế</th>
+                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300 text-right">Thuế giá trị gia tăng (8%)</th>
+                                        <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300 text-right">Tổng cộng tiền</th>
                                         <th className="p-4 text-sm font-semibold text-gray-700 dark:text-gray-300 text-center">Trạng thái</th>
                                     </tr>
                                 </thead>
@@ -136,7 +151,7 @@ export default function PortalInvoicesList() {
                                         return (
                                             <tr
                                                 key={invoice.invoiceId}
-                                                className={`border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50/50 dark:hover:bg-white/2 transition-colors cursor-pointer ${isSelected ? "bg-blue-50/10 dark:bg-blue-900/5" : ""
+                                                className={`border-b border-slate-50 dark:border-gray-800 hover:bg-slate-50/50 dark:hover:bg-white/2 transition-colors cursor-pointer ${isSelected ? "bg-blue-50/30 dark:bg-blue-900/10" : ""
                                                     }`}
                                                 onClick={() => handleToggleSelect(invoice.invoiceId)}
                                             >
@@ -168,12 +183,12 @@ export default function PortalInvoicesList() {
                                                 </td>
                                                 <td className="p-4 text-center">
                                                     <span
-                                                        className={`inline-flex px-2.5 py-1 text-xs font-semibold rounded-full ${invoice.status === "UNPAID"
+                                                        className={`inline-flex px-3 py-1 text-xs font-bold rounded-full ${invoice.status === "UNPAID"
                                                             ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400"
-                                                            : "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-400"
+                                                            : "bg-slate-100 text-slate-800 dark:bg-gray-800 dark:text-gray-400"
                                                             }`}
                                                     >
-                                                        {invoice.status}
+                                                        {getStatusLabel(invoice.status)}
                                                     </span>
                                                 </td>
                                             </tr>

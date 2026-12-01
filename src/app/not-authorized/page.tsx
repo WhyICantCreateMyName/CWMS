@@ -1,9 +1,6 @@
-import Link from "next/link";
-import type { Metadata } from "next";
+"use client";
 
-export const metadata: Metadata = {
-  title: "Không có quyền truy cập | CWMS",
-};
+import Link from "next/link";
 
 export default function NotAuthorizedPage() {
   return (

@@ -25,6 +25,4 @@ export interface UpdateCustomer {
   status?: string;
 }
 
-export interface CustomerQueryParams extends QueryParams {
-  status?: string;
-}
+export interface CustomerQueryParams extends QueryParams {}

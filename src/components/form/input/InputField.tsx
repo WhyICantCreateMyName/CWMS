@@ -6,6 +6,8 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   error?: boolean;
   hint?: string;
   variant?: "default" | "table";
+  suffix?: string;
+  textAlign?: "left" | "center" | "right";
 }
 
 const Input: FC<InputProps> = ({
@@ -16,11 +18,19 @@ const Input: FC<InputProps> = ({
   error = false,
   hint,
   variant = "default",
+  suffix,
+  textAlign = "left",
   ...props
 }) => {
   // Base styles for the input
   let baseClasses = "";
   let stateClasses = "";
+
+  const textAlignClass = {
+    left: "text-left",
+    center: "text-center",
+    right: "text-right"
+  };
 
   if (variant === "table") {
     // Minimal style for table rows
@@ -45,16 +55,22 @@ const Input: FC<InputProps> = ({
   }
 
   // Final merged classes
-  const inputClasses = twMerge(baseClasses, stateClasses, className);
+  const inputClasses = twMerge(baseClasses, stateClasses, textAlignClass[textAlign], className);
 
   return (
-    <div className={twMerge("relative", variant !== "table" && "w-full")}>
+    <div className={twMerge("relative flex items-center gap-1", variant !== "table" && "w-full")}>
       <input
         type={type}
         disabled={disabled}
         className={inputClasses}
         {...props}
       />
+
+      {suffix && (
+        <span className="text-theme-sm font-semibold text-gray-500 dark:text-gray-400 select-none shrink-0 whitespace-nowrap">
+          {suffix}
+        </span>
+      )}
 
       {/* Optional Hint Text */}
       {hint && (

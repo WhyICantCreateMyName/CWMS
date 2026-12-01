@@ -6,7 +6,6 @@ export interface Container {
   sizeType: string;
   tareWeight: number;
   maxPayload: number;
-  state?: string;
   status: string;
 }
 
@@ -15,17 +14,13 @@ export interface CreateContainer {
   sizeType: string;
   weight: number;
   maxPayload: number;
-  state?: string;
 }
 
 export interface UpdateContainer {
   sizeType?: string;
   weight?: number;
   maxPayload?: number;
-  state?: string;
   status?: string;
 }
 
-export interface ContainerQueryParams extends QueryParams {
-  state?: string;
-}
+export interface ContainerQueryParams extends QueryParams {}

@@ -11,14 +11,31 @@ export interface OccupiedPos {
   tier: number;
 }
 
+export interface JobProgress {
+  progressId: string;
+  jobId: string;
+  status: string;
+  completedAt: string | Date;
+}
+
+export interface JobOrderDriver {
+  driverId: string;
+  isInternal: boolean;
+  fullName: string;
+  phone?: string;
+  idNumber?: string;
+  userId?: string;
+}
+
 export interface JobOrder {
+  isoCode: string;
   jobId: string;
   jobType: string;
   status: string;
   ePodUrl?: string;
   completedAt?: string | Date;
   container?: Container;
-  driver?: User;
+  driver?: JobOrderDriver;
   vehicle?: Vehicle;
   yardId?: number;
   block?: Block;
@@ -35,6 +52,7 @@ export interface JobOrder {
   endName?: string;
   routeGeometry?: string;
   storageDeadline?: string;
+  jobProgresses?: JobProgress[];
 }
 
 export interface CreateJobOrder {
@@ -57,7 +75,9 @@ export interface CreateJobOrder {
   endLng?: number;
   endName?: string;
   routeGeometry?: string;
+  routeDistanceM?: number;
   storageDeadline?: string;
+  occupiedPos?: string;
 }
 
 export interface UpdateJobOrder {
@@ -75,7 +95,9 @@ export interface UpdateJobOrder {
   endLng?: number;
   endName?: string;
   routeGeometry?: string;
+  routeDistanceM?: number;
   storageDeadline?: string;
+  occupiedPos?: string;
 }
 
 export interface JobOrderQueryParams extends QueryParams {

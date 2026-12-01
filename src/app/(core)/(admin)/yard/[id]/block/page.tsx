@@ -7,8 +7,9 @@ export const metadata: Metadata = {
     description: "Quản lý Block.",
 }
 
-export default function page({ params }: { params: { id: string } }) {
+export default async function page({ params }: { params: Promise<{ id: string }> }) {
+    const { id } = await params;
     return (
-        <BlockComponent id={params.id} />
+        <BlockComponent id={id} />
     );
 }

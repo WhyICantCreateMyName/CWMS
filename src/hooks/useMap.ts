@@ -14,8 +14,12 @@ export const useRoute = (
     async () => {
       const coordinates = `${startLng},${startLat};${endLng},${endLat}`;
       const res = await MapApi.getRoute(coordinates);
-      if (res.status === 200 && res.data?.routes?.[0]?.geometry?.coordinates) {
-        return res.data.routes[0].geometry.coordinates as number[][];
+      if (res.status === 200 && res.data?.routes?.[0]) {
+        const route = res.data.routes[0];
+        return {
+          coords: (route.geometry?.coordinates ?? []) as number[][],
+          distanceM: (route.distance as number) ?? 0,
+        };
       }
       return null;
     },

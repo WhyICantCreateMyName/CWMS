@@ -1,4 +1,5 @@
 import { QueryParams } from ".";
+import { CargoType } from "./cargoType";
 
 export interface InventoryLedger {
   ledgerId: string;
@@ -11,6 +12,7 @@ export interface InventoryLedger {
   blockedBay?: number;
   occupiedPos?: string;
   contractId: string;
+  cargoType?: CargoType;
 }
 
 export interface CreateInventoryLedger {

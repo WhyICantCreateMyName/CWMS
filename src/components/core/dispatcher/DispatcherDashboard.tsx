@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { StatisticApi } from "@/services";
 import { JobOrderInterface } from "@/types";
 import Link from "next/link";
-import { Hourglass, Truck, CheckCircle2, XCircle } from "lucide-react";
+import { Hourglass, Truck, CheckCircle2, XCircle, Warehouse, RotateCw } from "lucide-react";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
@@ -362,13 +362,13 @@ export default function DispatcherDashboard() {
             href="/dispatcher/yard"
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
           >
-            🏗️ Xem bãi container
+            <Warehouse className="w-4 h-4 text-gray-500" /> Xem bãi container
           </Link>
           <button
             onClick={fetchData}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
           >
-            ♻️ Làm mới
+            <RotateCw className="w-4 h-4 text-gray-500" /> Làm mới
           </button>
         </div>
       </div>

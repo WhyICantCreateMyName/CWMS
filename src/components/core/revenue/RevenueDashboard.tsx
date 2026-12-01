@@ -21,17 +21,25 @@ import {
 const ReactApexChart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
 const CHARGE_LABELS: Record<string, string> = {
-  LOLO: "Phí nâng hạ (LoLo)",
-  STORAGE: "Phí lưu bãi (Storage)",
-  TRANSPORT: "Phí vận chuyển (Transport)",
-  POWER: "Phí điện lạnh (Power/Reefer)",
+  "LoLo_20ft": "Nâng hạ LoLo 20ft",
+  "LoLo_40ft": "Nâng hạ LoLo 40ft/45ft",
+  "LoLo_45ft": "Nâng hạ LoLo 45ft",
+  "Storage_Tier1": "Lưu bãi Bậc 1",
+  "Storage_Tier2": "Lưu bãi Bậc 2",
+  "Storage_Tier3": "Lưu bãi Bậc 3",
+  "Reefer_Power": "Cắm điện container lạnh",
+  "Transport_Internal": "Vận chuyển nội bộ bãi",
 };
 
 const CHARGE_COLORS: Record<string, string> = {
-  LOLO: "#3B82F6",      // Blue
-  STORAGE: "#10B981",   // Emerald
-  TRANSPORT: "#F59E0B", // Amber
-  POWER: "#EC4899",     // Pink
+  "LoLo_20ft": "#6366F1",          // Violet/Indigo sáng
+  "LoLo_40ft": "#EC4899",          // Hot Pink tương phản cực mạnh
+  "LoLo_45ft": "#14B8A6",          // Teal (Xanh ngọc lục bảo) sáng
+  "Storage_Tier1": "#3B82F6",       // Blue rực rỡ
+  "Storage_Tier2": "#10B981",       // Emerald Green tươi mát
+  "Storage_Tier3": "#EF4444",       // Vivid Red (Màu đỏ cảnh báo - lưu bãi quá hạn nặng)
+  "Reefer_Power": "#8B5CF6",        // Bright Purple rực rỡ
+  "Transport_Internal": "#F59E0B",  // Amber ấm áp
 };
 
 export default function RevenueDashboard() {

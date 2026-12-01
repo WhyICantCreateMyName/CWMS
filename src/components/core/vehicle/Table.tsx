@@ -11,14 +11,28 @@ import ComponentCard from "@/components/common/ComponentCard";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { DropdownItem } from "@/components/ui/dropdown/DropdownItem";
 import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
+import { useSearch } from "@/context/SearchContext";
+import { useUsers } from "@/hooks/useUser";
 
 export default function VehicleTable() {
+    const { searchQuery, setIsVisible, setPlaceholder, setSearchQuery } = useSearch();
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
     const [isCreating, setIsCreating] = useState(false);
 
-    const { data: vehicles, isLoading, error, mutate } = useVehicles({ page, status, limit });
+    const { data: vehicles, isLoading, error, mutate } = useVehicles({ page, status, limit, keyword: searchQuery });
+    const { data: usersData, mutate: mutateDrivers } = useUsers({ status: "Active", roleId: 4 });
+    const drivers = usersData?.data ?? [];
+
+    useEffect(() => {
+        setIsVisible(true);
+        setPlaceholder("Tìm kiếm xe nâng/xe đầu kéo theo biển số, model...");
+        return () => {
+            setIsVisible(false);
+            setSearchQuery("");
+        };
+    }, []);
 
 
 
@@ -62,11 +76,13 @@ export default function VehicleTable() {
                                             <VehicleRow
                                                 setIsCreating={setIsCreating}
                                                 mutate={mutate}
+                                                drivers={drivers}
+                                                mutateDrivers={mutateDrivers}
                                             />
                                         )}
                                         {vehicles && vehicles.data && vehicles.data.length > 0 ? (
                                             vehicles.data.map((item, index) => (
-                                                <VehicleRow key={item.vehicleId} item={item} NO={index + 1} mutate={mutate} />
+                                                <VehicleRow key={item.vehicleId} item={item} NO={index + 1} mutate={mutate} drivers={drivers} mutateDrivers={mutateDrivers} />
                                             ))
                                         ) : (
                                             <TableRow>

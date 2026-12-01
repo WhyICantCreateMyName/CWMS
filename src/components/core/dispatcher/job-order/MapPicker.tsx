@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import dynamic from "next/dynamic";
 import axios from "axios";
 import { YardInterface } from "@/types";
+import { MapPin, Search } from "lucide-react";
 import "leaflet/dist/leaflet.css";
 
 const MapContainer = dynamic(() => import("react-leaflet").then((mod) => mod.MapContainer), { ssr: false });
@@ -188,7 +189,7 @@ export default function MapPicker({
                 <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.02]">
                     <div>
                         <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                            📍 {title}
+                            <MapPin className="w-5 h-5 text-brand-500" /> {title}
                         </h3>
                         <p className="text-xs text-gray-500 mt-0.5">Tìm kiếm vị trí trên bản đồ, kéo/thả hoặc chọn bãi cảng định cấu hình</p>
                     </div>
@@ -204,6 +205,7 @@ export default function MapPicker({
                     {/* Autocomplete address search bar */}
                     <div className="flex gap-2">
                         <div className="relative flex-1">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
                             <input
                                 type="text"
                                 value={searchQuery}
@@ -214,8 +216,8 @@ export default function MapPicker({
                                         handleSearch();
                                     }
                                 }}
-                                placeholder="🔍 Nhập vị trí tìm kiếm (vd: Cảng Đình Vũ)..."
-                                className="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent px-3 text-sm text-gray-900 dark:text-white outline-none focus:border-brand-500 placeholder:text-gray-400"
+                                placeholder="Nhập vị trí tìm kiếm (vd: Cảng Đình Vũ)..."
+                                className="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-700 bg-transparent pl-9 pr-3 text-sm text-gray-900 dark:text-white outline-none focus:border-brand-500 placeholder:text-gray-400"
                             />
                         </div>
                         <button

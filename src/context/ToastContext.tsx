@@ -13,6 +13,8 @@ type ToastOptions = {
     linkText?: string;
     variant?: "success" | "error" | "warning" | "info";
     disableClickToClose?: boolean;
+    actionText?: string;
+    onActionClick?: () => void;
 }
 
 type ToastItem = ToastOptions & {
@@ -67,8 +69,8 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
                     const content = (
                         <div
                             key={toast.id}
-                            onClick={() => !toast.disableClickToClose && handleClose(toast.id)}
-                            className="group rounded-lg w-80 flex gap-4 cursor-pointer transition-all duration-300 hover:-translate-y-1 pointer-events-auto"
+                            onClick={() => !toast.disableClickToClose && !toast.onActionClick && handleClose(toast.id)}
+                            className="group rounded-lg w-80 flex flex-col gap-2 cursor-pointer transition-all duration-300 hover:-translate-y-1 pointer-events-auto bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 shadow-lg overflow-hidden"
                         >
                             <Alert
                                 variant={toast.variant ?? "success"}
@@ -77,6 +79,31 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
                                 showLink={false}
                                 onClose={() => handleClose(toast.id)}
                             />
+                            {toast.onActionClick && (
+                                <div className="px-4 pb-3 flex justify-end gap-2 bg-gray-50/50 dark:bg-gray-850/50 border-t border-gray-100 dark:border-gray-800/60 pt-2 pointer-events-auto">
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleClose(toast.id);
+                                        }}
+                                        className="px-2.5 py-1 text-xs font-semibold text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded transition-colors"
+                                    >
+                                        Hủy
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            toast.onActionClick?.();
+                                            handleClose(toast.id);
+                                        }}
+                                        className="px-2.5 py-1 text-xs font-semibold text-white bg-warning-500 hover:bg-warning-600 rounded transition-colors"
+                                    >
+                                        {toast.actionText || "Xác nhận"}
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     );
 

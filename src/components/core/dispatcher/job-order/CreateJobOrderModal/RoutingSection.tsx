@@ -20,19 +20,20 @@ export default function RoutingSection({
     yards,
 }: RoutingSectionProps) {
     const [mapPickerTarget, setMapPickerTarget] = useState<"start" | "end" | null>(null);
-    const { data: routeCoords } = useRoute(form.startLat, form.startLng, form.endLat, form.endLng);
+    const { data: routeData } = useRoute(form.startLat, form.startLng, form.endLat, form.endLng);
 
     useEffect(() => {
-        if (routeCoords) {
-            const coordsStr = JSON.stringify(routeCoords);
-            if (form.routeGeometry !== coordsStr) {
+        if (routeData) {
+            const coordsStr = JSON.stringify(routeData.coords);
+            if (form.routeGeometry !== coordsStr || form.routeDistanceM !== routeData.distanceM) {
                 setForm(prev => ({
                     ...prev,
-                    routeGeometry: coordsStr
+                    routeGeometry: coordsStr,
+                    routeDistanceM: routeData.distanceM
                 }));
             }
         }
-    }, [routeCoords, form.routeGeometry, setForm]);
+    }, [routeData, form.routeGeometry, form.routeDistanceM, setForm]);
 
     const handleMapConfirm = (lat: number, lng: number, name: string) => {
         if (mapPickerTarget === "start") {

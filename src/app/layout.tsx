@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { ToastProvider } from '@/context/ToastContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { LoadingProvider } from '@/context/LoadingContext';
+import { SearchProvider } from '@/context/SearchContext';
 
 const inter = Inter({
   subsets: ["latin", "vietnamese"],
@@ -24,7 +25,9 @@ export default function RootLayout({
             <SidebarProvider>
               <AuthProvider>
                 <LoadingProvider>
-                  {children}
+                  <SearchProvider>
+                    {children}
+                  </SearchProvider>
                 </LoadingProvider>
               </AuthProvider>
             </SidebarProvider>

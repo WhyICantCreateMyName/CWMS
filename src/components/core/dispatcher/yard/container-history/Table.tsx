@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { Table, TableBody, TableRow, TableCell } from "@/components/ui/table";
 import ContainerHistoryHeader from "./TableHeader";
 import ContainerHistoryRow from "./TableRow";
-import { useContainerHistory } from "@/hooks/useInventoryLedger";
+import { useContainerHistory, useInventoryLedgers } from "@/hooks/useInventoryLedger";
 import Pagination from "@/components/tables/Pagination";
 import { Loader2 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -22,7 +22,10 @@ export default function ContainerHistoryTable({ isoCode }: ContainerHistoryTable
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const { data, isLoading } = useContainerHistory(isoCode, page, limit);
+  const { data: ledgersData } = useInventoryLedgers({ isoCode, limit: 1 });
   const { showLoading, hideLoading } = useLoading();
+
+  const cargoType = ledgersData?.data?.[0]?.cargoType;
 
 
 
@@ -87,6 +90,7 @@ export default function ContainerHistoryTable({ isoCode }: ContainerHistoryTable
                           key={index}
                           item={item}
                           NO={(page - 1) * limit + index + 1}
+                          cargoType={cargoType}
                         />
                       ))
                     ) : (

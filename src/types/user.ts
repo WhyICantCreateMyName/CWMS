@@ -1,3 +1,4 @@
+import { QueryParams } from '.';
 import { Role } from './role';
 
 export interface User {
@@ -13,6 +14,25 @@ export interface User {
   status: string;
   createAt: string | Date;
   role?: Role;
+  vehicle?: Vehicle;
+  driver?: Driver;
+  driverInfo?: Driver;
+}
+
+export interface Driver {
+  driverId: string;
+  isInternal: boolean;
+  userId?: string;
+  fullName?: string;
+  phone?: string;
+  idNumber?: string;
+  vehicleId?: number;
+}
+
+export interface Vehicle {
+  vehicleId: number;
+  licensePlate: string;
+  vehicleType: string;
 }
 
 export interface Register {
@@ -33,4 +53,9 @@ export interface UpdateUser {
   licenseClass?: string;
   status?: string;
   roleId?: number;
+}
+
+export interface UserQueryParams extends QueryParams {
+  roleId?: number;
+  hasVehicle?: boolean;
 }

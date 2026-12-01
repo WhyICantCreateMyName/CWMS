@@ -11,23 +11,24 @@ import InventoryLedgerHeader from "./TableHeader";
 import InventoryLedgerRow from "./TableRow";
 import { DropdownItem } from "@/components/ui/dropdown/DropdownItem";
 import { RadioButtonCheckedIcon, RadioButtonUncheckedIcon } from "@/icons";
+import { useSearch } from "@/context/SearchContext";
 
 const LEDGER_STATUS_OPTIONS = [
     { value: "", label: "Toàn bộ" },
-    { value: "IN_YARD", label: "📦 Đang lưu bãi" },
-    { value: "EXPORTED", label: "🚢 Đã xuất bãi" },
-    { value: "MOVED", label: "🔄 Đã di chuyển" },
+    { value: "IN_YARD", label: "Đang lưu bãi" },
+    { value: "EXPORTED", label: "Đã xuất bãi" },
+    { value: "MOVED", label: "Đã di chuyển" },
 ];
 
 export default function InventoryLedgerTable() {
+    const { searchQuery, setIsVisible, setPlaceholder, setSearchQuery } = useSearch();
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
-    const [isoCode, setIsoCode] = useState("");
     const [optIndex, setOptIndex] = useState(0);
 
     const { data: responseData, isLoading: loading, mutate } = useInventoryLedgers({
-        isoCode: isoCode || undefined,
+        isoCode: searchQuery || undefined,
         status: status || undefined,
         page: page,
         limit: limit
@@ -37,10 +38,19 @@ export default function InventoryLedgerTable() {
 
     const ledgers = responseData?.data ?? [];
 
+    useEffect(() => {
+        setIsVisible(true);
+        setPlaceholder("Tìm kiếm sổ cái theo mã container...");
+        return () => {
+            setIsVisible(false);
+            setSearchQuery("");
+        };
+    }, []);
+
     // Reset page when filters change
     useEffect(() => {
         setPage(1);
-    }, [isoCode, status]);
+    }, [searchQuery, status]);
 
     const option = (
         <>
@@ -73,21 +83,7 @@ export default function InventoryLedgerTable() {
                     optionButton
                     options={option}
                 >
-                    <div className="mb-4 flex gap-3">
-                        <input
-                            type="text"
-                            placeholder="🔍 Tìm theo mã container..."
-                            value={isoCode}
-                            onChange={(e) => setIsoCode(e.target.value)}
-                            className="h-10 flex-1 max-w-sm rounded-lg border border-gray-200 dark:border-white/[0.05] bg-transparent px-4 text-sm outline-none focus:border-brand-500"
-                        />
-                        <button
-                            onClick={() => mutate()}
-                            className="h-10 px-4 rounded-lg bg-gray-100 dark:bg-white/[0.05] text-sm font-medium hover:bg-gray-200 dark:hover:bg-white/[0.1] transition-colors"
-                        >
-                            Làm mới
-                        </button>
-                    </div>
+
 
                     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]">
                         <div className="max-w-full overflow-x-auto">

@@ -16,6 +16,7 @@ export const useInventoryLedgers = (params: InventoryLedgerInterface.InventoryLe
     {
       dedupingInterval: 10000,
       revalidateOnFocus: false,
+      revalidateIfStale: false,
     }
   );
 };
@@ -36,10 +37,10 @@ export const useInventoryLedger = () => {
     async (_key: string, { arg }: { arg: InventoryLedgerInterface.CreateInventoryLedger }) => {
       const result = await InventoryLedgerApi.createInventoryLedger(arg);
       if (result.status === 200 || result.status === 201) {
-          Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới sổ lưu kho!", variant: "success" });
-          mutate((key) => Array.isArray(key) && key[0] === "inventoryLedgers");
+        Toast.show({ title: "Thành công", message: result.data?.message || "Đã thêm mới sổ lưu kho!", variant: "success" });
+        mutate((key) => Array.isArray(key) && key[0] === "inventoryLedgers");
       } else {
-          Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới sổ lưu kho!", variant: "error" });
+        Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi thêm mới sổ lưu kho!", variant: "error" });
       }
       return result.status;
     }
@@ -50,10 +51,10 @@ export const useInventoryLedger = () => {
     async (_key: string, { arg }: { arg: { id: string; data: InventoryLedgerInterface.UpdateInventoryLedger } }) => {
       const result = await InventoryLedgerApi.updateInventoryLedger(arg.id, arg.data);
       if (result.status === 200) {
-          Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật sổ lưu kho!", variant: "success" });
-          mutate((key) => Array.isArray(key) && key[0] === "inventoryLedgers");
+        Toast.show({ title: "Thành công", message: result.data?.message || "Đã cập nhật sổ lưu kho!", variant: "success" });
+        mutate((key) => Array.isArray(key) && key[0] === "inventoryLedgers");
       } else {
-          Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật sổ lưu kho!", variant: "error" });
+        Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi cập nhật sổ lưu kho!", variant: "error" });
       }
       return result.status;
     }
@@ -64,10 +65,10 @@ export const useInventoryLedger = () => {
     async (_key: string, { arg }: { arg: { id: string } }) => {
       const result = await InventoryLedgerApi.deleteInventoryLedger(arg.id);
       if (result.status === 200) {
-          Toast.show({ title: "Thành công", message: result.data?.message || "Đã xóa sổ lưu kho!", variant: "success" });
-          mutate((key) => Array.isArray(key) && key[0] === "inventoryLedgers");
+        Toast.show({ title: "Thành công", message: result.data?.message || "Đã xóa sổ lưu kho!", variant: "success" });
+        mutate((key) => Array.isArray(key) && key[0] === "inventoryLedgers");
       } else {
-          Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa sổ lưu kho!", variant: "error" });
+        Toast.show({ title: "Lỗi", message: result.data?.message || "Có lỗi xảy ra khi xóa sổ lưu kho!", variant: "error" });
       }
       return result.status;
     }

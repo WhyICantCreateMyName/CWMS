@@ -35,6 +35,12 @@ export function middleware(request: NextRequest) {
             return NextResponse.rewrite(url);
         }
 
+        // 3.5. Trang ủy quyền /authorize -> Chuyển ngầm sang trang ủy quyền /portal/authorize
+        if (url.pathname === "/authorize") {
+            url.pathname = "/portal/authorize";
+            return NextResponse.rewrite(url);
+        }
+
         // 4. Dọn dẹp: Nếu truy cập các link dài nội bộ trực tiếp thì Redirect sang link rút gọn thẩm mỹ
         if (url.pathname === "/portal-login") {
             url.pathname = "/login";
@@ -42,6 +48,10 @@ export function middleware(request: NextRequest) {
         }
         if (url.pathname === "/portal/invoices") {
             url.pathname = "/invoices";
+            return NextResponse.redirect(url);
+        }
+        if (url.pathname === "/portal/authorize") {
+            url.pathname = "/authorize";
             return NextResponse.redirect(url);
         }
         if (url.pathname === "/portal/home") {
@@ -68,6 +78,8 @@ export function middleware(request: NextRequest) {
                 targetPath = "/login";
             } else if (url.pathname.startsWith("/portal/invoices")) {
                 targetPath = "/invoices";
+            } else if (url.pathname.startsWith("/portal/authorize")) {
+                targetPath = "/authorize";
             }
 
             return NextResponse.redirect(new URL(`${protocol}//${targetHost}${targetPath}`));

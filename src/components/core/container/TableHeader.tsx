@@ -40,12 +40,7 @@ export default function Header() {
                 >
                     Tải trọng tối đa
                 </TableCell>
-                <TableCell
-                    isHeader
-                    className="px-5 py-3 font-medium text-gray-500 text-center text-theme-xs dark:text-gray-400"
-                >
-                    Trạng thái vận chuyển
-                </TableCell>
+
                 <TableCell
                     isHeader
                     className="px-5 py-3 font-medium text-gray-500 text-center text-theme-xs dark:text-gray-400"

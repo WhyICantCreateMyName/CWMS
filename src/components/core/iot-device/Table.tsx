@@ -12,16 +12,27 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { DropdownItem } from "@/components/ui/dropdown/DropdownItem";
 import { Upload, Circle, CheckCircle2, Printer } from "lucide-react";
 import { Toast } from "@/context/ToastContext";
+import { useSearch } from "@/context/SearchContext";
 
 export default function IotDeviceTable() {
+    const { searchQuery, setIsVisible, setPlaceholder, setSearchQuery } = useSearch();
     const [page, setPage] = useState(1);
     const [limit, setLimit] = useState(constants.limit);
     const [status, setStatus] = useState("");
     const [isCreating, setIsCreating] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const { data: response, isLoading, mutate } = useIotDevices({ page, status, limit });
+    const { data: response, isLoading, mutate } = useIotDevices({ page, status, limit, keyword: searchQuery });
     const { updateFirmware } = useIotDevice();
+
+    useEffect(() => {
+        setIsVisible(true);
+        setPlaceholder("Tìm kiếm thiết bị theo tên, địa chỉ MAC...");
+        return () => {
+            setIsVisible(false);
+            setSearchQuery("");
+        };
+    }, []);
 
 
 

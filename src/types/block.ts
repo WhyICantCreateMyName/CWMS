@@ -21,8 +21,6 @@ export interface CreateBlock {
   maxTiers: number;
   position?: number[];
   preferredSizeTeu: number;
-  typeId?: number;
-  shape?: string[][][];
   blockExceptions?: BlockException[];
 }
 
@@ -35,8 +33,6 @@ export interface UpdateBlock {
   maxTiers?: number;
   position?: number[];
   preferredSizeTeu?: number;
-  typeId?: number;
-  shape?: string[][][];
   status?: string;
   blockExceptions?: BlockException[];
 }

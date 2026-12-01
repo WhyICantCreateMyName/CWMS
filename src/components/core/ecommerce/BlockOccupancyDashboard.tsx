@@ -1,5 +1,6 @@
 "use client";
 
+import { Package, Warehouse, BarChart2, Ship, AlertTriangle, Inbox, RefreshCw } from "lucide-react";
 import React, { useEffect, useState, useCallback } from "react";
 import { ApexOptions } from "apexcharts";
 import dynamic from "next/dynamic";
@@ -90,12 +91,17 @@ function BlockOccupancyCard({ block }: BlockCardProps) {
             {block.maxBays} Bay × {block.maxRows} Row × {block.maxTiers} Tier
           </p>
         </div>
-        <span
-          className="text-xs font-medium px-2.5 py-1 rounded-full"
-          style={{ backgroundColor: `${color}18`, color }}
-        >
-          {label}
-        </span>
+        <div className="flex flex-col items-end gap-1">
+          <span
+            className="text-xs font-medium px-2.5 py-1 rounded-full"
+            style={{ backgroundColor: `${color}18`, color }}
+          >
+            {label}
+          </span>
+          <span className="text-[10px] text-gray-400 dark:text-gray-500 font-mono">
+            {block.preferredSizeTeu >= 2.0 ? "40ft+" : "20ft"} prefer
+          </span>
+        </div>
       </div>
 
       {/* Radial chart */}
@@ -114,6 +120,9 @@ function BlockOccupancyCard({ block }: BlockCardProps) {
           <p className="text-[11px] text-gray-400 dark:text-gray-500">Capacity</p>
           <p className="text-sm font-semibold text-gray-700 dark:text-white/80">
             {block.capacityTeu.toLocaleString()} TEU
+          </p>
+          <p className="text-[10px] text-gray-400 dark:text-gray-500">
+            {block.totalSlots} slot × {block.preferredSizeTeu >= 2.0 ? 2 : 1}
           </p>
         </div>
         <div className="text-center border-x border-gray-100 dark:border-gray-800">
@@ -170,31 +179,31 @@ function OccupancySummary({ blocks }: SummaryProps) {
     {
       label: "Tổng Capacity",
       value: `${totalCapacity.toLocaleString()} TEU`,
-      icon: "📦",
+      icon: <Package className="w-5 h-5" />,
       color: "#465FFF",
     },
     {
       label: "Đang lưu trữ",
       value: `${totalOccupied.toLocaleString()} TEU`,
-      icon: "🏗️",
+      icon: <Warehouse className="w-5 h-5" />,
       color: getOccupancyColor(overallRate),
     },
     {
       label: "Tỷ lệ lấp đầy",
       value: `${overallRate}%`,
-      icon: "📊",
+      icon: <BarChart2 className="w-5 h-5" />,
       color: getOccupancyColor(overallRate),
     },
     {
       label: "Containers",
       value: totalContainers.toLocaleString(),
-      icon: "🚢",
+      icon: <Ship className="w-5 h-5" />,
       color: "#10B981",
     },
     {
       label: "Block gần đầy",
       value: `${criticalBlocks} / ${blocks.length}`,
-      icon: "⚠️",
+      icon: <AlertTriangle className="w-5 h-5" />,
       color: criticalBlocks > 0 ? "#EF4444" : "#10B981",
     },
   ];
@@ -207,7 +216,7 @@ function OccupancySummary({ blocks }: SummaryProps) {
           className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
         >
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-lg">{m.icon}</span>
+            <span style={{ color: m.color }}>{m.icon}</span>
             <span className="text-xs text-gray-500 dark:text-gray-400">{m.label}</span>
           </div>
           <p
@@ -394,19 +403,7 @@ export default function BlockOccupancyDashboard() {
             className="h-9 px-3 rounded-lg border border-gray-200 bg-white text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white/70 transition-colors"
             title="Làm mới"
           >
-            <svg
-              className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
@@ -436,7 +433,7 @@ export default function BlockOccupancyDashboard() {
       {/* ── Empty state ── */}
       {!loading && blocks.length === 0 && selectedYardId !== null && (
         <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03] flex flex-col items-center justify-center py-20 gap-3">
-          <span className="text-5xl">📭</span>
+          <Inbox className="w-12 h-12 text-gray-400 dark:text-gray-500" />
           <p className="text-gray-500 dark:text-gray-400 text-sm">
             Không có block nào trong{" "}
             <span className="font-medium text-gray-700 dark:text-white/80">

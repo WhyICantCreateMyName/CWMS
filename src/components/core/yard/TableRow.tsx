@@ -8,6 +8,7 @@ import StatusChangeButton from "@/components/ui/button/StatusChangeButton";
 import DragSelectImage from "@/components/ui/images/DragSelectImage";
 import constants from "@/constants";
 import MapPicker from "@/components/core/dispatcher/job-order/MapPicker";
+import { MapPin } from "lucide-react";
 
 type FormData = {
     yardName: string;
@@ -140,7 +141,7 @@ export default function Row({
                                 className="px-2.5 py-2 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/10 dark:hover:bg-brand-500/20 text-brand-500 hover:text-brand-600 rounded-lg text-xs font-semibold transition-all border border-brand-200/50 dark:border-brand-500/20 flex items-center gap-1 shrink-0 animate-pulse-subtle"
                                 title="Chọn từ bản đồ"
                             >
-                                📍 Bản đồ {formData.latitude && formData.longitude ? "✓" : ""}
+                                <MapPin className="w-3.5 h-3.5" /> Bản đồ {formData.latitude && formData.longitude ? "✓" : ""}
                             </button>
                             {showMapPicker && (
                                 <MapPicker

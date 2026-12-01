@@ -17,6 +17,7 @@ export interface Contract {
   tier2Fee: number;
   tier3Fee: number;
   reeferPowerFee: number;
+  internalTransportFee: number;
   status: string;
   customer?: Customer;
   createAt: string | Date;
@@ -37,6 +38,7 @@ export interface CreateContract {
   tier2Fee: number;
   tier3Fee: number;
   reeferPowerFee: number;
+  internalTransportFee: number;
 }
 
 export interface UpdateContract {
@@ -53,6 +55,7 @@ export interface UpdateContract {
   tier2Fee?: number;
   tier3Fee?: number;
   reeferPowerFee?: number;
+  internalTransportFee?: number;
   status?: string;
 }
 

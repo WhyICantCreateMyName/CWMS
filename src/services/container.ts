@@ -6,7 +6,6 @@ export const getContainers = async (queryParams: ContainerInterface.ContainerQue
     let query = '/container?';
     if (queryParams.page) query += `page=${queryParams.page}&`;
     if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
-    if (queryParams.state) query += `state=${queryParams.state}&`;
     if (queryParams.status) query += `status=${queryParams.status}&`;
     query += `limit=${queryParams.limit || constants.limit}`;
 
