@@ -1,10 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { View, ScrollView, ActivityIndicator, Alert, StyleSheet, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, TextInput, Divider, useTheme } from 'react-native-paper';
-import { CheckCircle2, AlertCircle, Container, Truck, Hash, Weight, ScanQrCode } from 'lucide-react-native';
-import { GateApi } from '@/services';
+import { View, ScrollView, ActivityIndicator, Alert, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { Text, TextInput, Button, useTheme } from 'react-native-paper';
+import { CheckCircle2, Truck, Hash, Weight, ScanQrCode, ArrowLeft, Camera, Image as ImageIcon, Trash2, ShieldAlert } from 'lucide-react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import UnifiedCameraScanner from '@/components/UnifiedCameraScanner';
+import { useGateVerify } from '@/hooks/useGateVerify';
+import * as ImagePicker from 'expo-image-picker';
+
+const DAMAGE_TYPES = [
+    { value: 'DENT', label: 'Móp méo' },
+    { value: 'SCRATCH', label: 'Trầy xước' },
+    { value: 'HOLE', label: 'Thủng vỏ' },
+    { value: 'RUST', label: 'Rỉ sét' },
+    { value: 'BROKEN_LOCK', label: 'Hỏng khóa/cửa' },
+    { value: 'OTHER', label: 'Khác' },
+];
 
 const formatLicensePlate = (text: string) => {
     const clean = (text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -26,60 +36,117 @@ const GateVerifyScreen = () => {
     const { isoCode } = useLocalSearchParams<{ isoCode: string }>();
     const theme = useTheme();
 
-    const [loading, setLoading] = useState(true);
-    const [jobDetails, setJobDetails] = useState<any>(null);
+    const { jobDetails, loading, error, checkIn, checkOut } = useGateVerify(isoCode);
     const [sealNo, setSealNo] = useState('');
     const [licensePlate, setLicensePlate] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState(false);
     const [showSealScanner, setShowSealScanner] = useState(false);
     const [showPlateScanner, setShowPlateScanner] = useState(false);
 
-    useEffect(() => {
-        const fetchDetails = async () => {
-            try {
-                setLoading(true);
-                const res = await GateApi.verifyContainer(isoCode);
-                if (res.status === 200) {
-                    console.log('[Gate] Fetched job details:', res.data);
-                    setJobDetails(res.data);
-                    setSealNo(res.data.sealNo || '');
-                    setLicensePlate((res.data.truckPlate || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
-                }
-            } catch (err) {
-                Alert.alert("Lỗi", "Không tìm thấy lệnh vận chuyển cho mã Container này.");
-                router.back();
-            } finally {
-                setLoading(false);
-            }
-        };
+    // EIR State Array
+    const [eirs, setEirs] = useState<any[]>([]);
 
-        fetchDetails();
-    }, [isoCode]);
+    // Current EIR Item being edited
+    const [currentDamageType, setCurrentDamageType] = useState('');
+    const [currentDescription, setCurrentDescription] = useState('');
+    const [currentImageUri, setCurrentImageUri] = useState('');
+
+    const handleTakePhoto = async () => {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== 'granted') {
+            Alert.alert("Quyền truy cập", "Vui lòng cấp quyền camera để chụp ảnh tình trạng vỏ container.");
+            return;
+        }
+
+        const result = await ImagePicker.launchCameraAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            allowsEditing: true,
+            quality: 0.7,
+        });
+
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+            setCurrentImageUri(result.assets[0].uri);
+        }
+    };
+
+    const handleChoosePhoto = async () => {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+            Alert.alert("Quyền truy cập", "Vui lòng cấp quyền bộ nhớ để chọn ảnh.");
+            return;
+        }
+
+        const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            allowsEditing: true,
+            quality: 0.7,
+        });
+
+        if (!result.canceled && result.assets && result.assets.length > 0) {
+            setCurrentImageUri(result.assets[0].uri);
+        }
+    };
+
+    const handleAddEir = () => {
+        if (!currentDamageType) return;
+        setEirs([
+            ...eirs,
+            {
+                damageType: currentDamageType,
+                description: currentDescription.trim(),
+                imageUri: currentImageUri || undefined
+            }
+        ]);
+        // Reset current item editing form
+        setCurrentDamageType('');
+        setCurrentDescription('');
+        setCurrentImageUri('');
+    };
+
+    const handleRemoveEir = (index: number) => {
+        setEirs(eirs.filter((_, idx) => idx !== index));
+    };
+
+    useEffect(() => {
+        if (jobDetails) {
+            setSealNo(jobDetails.sealNo || '');
+            const plate = jobDetails.Vehicle?.LicensePlate || jobDetails.vehicle?.licensePlate || '';
+            setLicensePlate(plate.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+        }
+    }, [jobDetails]);
+
+    useEffect(() => {
+        if (error) {
+            Alert.alert("Lỗi", "Không tìm thấy lệnh vận chuyển cho mã Container này.");
+            router.back();
+        }
+    }, [error]);
 
     const handleConfirm = async () => {
         if (!jobDetails) return;
 
         try {
-            setIsSubmitting(true);
-
-            // Logic mới cho GATEOUT: 2 giai đoạn
-            const isGateOutEntry = jobDetails.jobType === 'GATEOUT' && jobDetails.status === 'PENDING';
-            const isGateOutExit = jobDetails.jobType === 'GATEOUT' && jobDetails.status === 'YARD_CHECKED';
             const isGateIn = jobDetails.jobType === 'GATEIN';
+            const isGateOutEntry = jobDetails.jobType === 'GATEOUT' && jobDetails.status === 'PENDING';
+            const isGateOutExit = jobDetails.jobType === 'GATEOUT' && jobDetails.status === 'PICKED_UP';
 
             if (isGateIn || isGateOutEntry) {
                 const payload = {
+                    jobId: jobDetails.jobId,
                     sealNo: (sealNo || '').trim(),
                     licensePlate: (licensePlate || '').trim(),
+                    eirs: eirs.length > 0 ? eirs : undefined,
                 };
                 console.log('[Gate] Calling check-in with payload:', payload);
-                const res = await GateApi.gateCheckIn(jobDetails.jobId, payload);
+                const res = await checkIn(payload);
                 if (res.status >= 400) {
                     throw new Error(res.data?.message || "Không thể xác nhận vào cổng.");
                 }
             } else if (isGateOutExit) {
                 console.log('[Gate] Calling check-out for job:', jobDetails.jobId);
-                const res = await GateApi.gateCheckOut(jobDetails.jobId);
+                const res = await checkOut({
+                    jobId: jobDetails.jobId,
+                    eirs: eirs.length > 0 ? eirs : undefined,
+                });
                 if (res.status >= 400) {
                     throw new Error(res.data?.message || "Không thể xác nhận ra cổng.");
                 }
@@ -91,26 +158,21 @@ const GateVerifyScreen = () => {
             router.replace('/(gate)');
         } catch (err: any) {
             console.error('[Gate] Confirm error:', err.message);
-            if (err.response) {
-                console.log('[Gate] Detailed Error Status:', err.response.status);
-                console.log('[Gate] Detailed Error Data:', JSON.stringify(err.response.data));
-                console.log('[Gate] Detailed Error Headers:', JSON.stringify(err.response.headers));
-            }
-            const msg = err.response?.data?.message || "Không thể cập nhật trạng thái Gate. Vui lòng thử lại.";
+            const msg = err.response?.data?.message || err.message || "Không thể cập nhật trạng thái cổng. Vui lòng thử lại.";
             Alert.alert("Lỗi", msg);
-        } finally {
-            setIsSubmitting(false);
         }
     };
 
-    if (loading) {
+    if (loading && !jobDetails) {
         return (
-            <View className="flex-1 justify-center items-center bg-gray-50">
-                <ActivityIndicator size="large" color={theme.colors.primary} />
-                <Text className="mt-4 text-gray-500">Đang truy xuất dữ liệu bãi...</Text>
+            <View className="flex-1 justify-center items-center bg-slate-50">
+                <ActivityIndicator size="large" color="#2563eb" />
+                <Text className="mt-4 text-slate-500 font-medium">Đang tìm thông tin xe...</Text>
             </View>
         );
     }
+
+    const isCheckInAction = jobDetails?.jobType === 'GATEIN' || jobDetails?.status === 'PENDING';
 
     return (
         <>
@@ -123,7 +185,7 @@ const GateVerifyScreen = () => {
                             setShowSealScanner(false);
                         }}
                         onClose={() => setShowSealScanner(false)}
-                        instructionText="Đưa mã QR trên thân Kẹp chì (ví dụ: HC1234567) vào khung vàng để quét tự động"
+                        instructionText="Đưa mã QR trên Kẹp chì vào khung để tự động quét"
                     />
                 </View>
             ) : null}
@@ -137,131 +199,271 @@ const GateVerifyScreen = () => {
                             setShowPlateScanner(false);
                         }}
                         onClose={() => setShowPlateScanner(false)}
-                        instructionText="Căn chỉnh biển số xe của đầu kéo vào khung xanh lá để nhận diện"
+                        instructionText="Căn chỉnh biển số xe của đầu kéo vào khung để tự động quét"
                     />
                 </View>
             ) : null}
 
-            <ScrollView className="flex-1 bg-gray-50 p-4">
-                <Text variant="headlineSmall" className="font-bold mb-6 text-gray-800">Xác nhận thông tin</Text>
+            <View className="flex-1 bg-slate-50">
+                {/* Header thanh lịch gọn gàng */}
+                <View className="flex-row items-center p-6 bg-blue-600 rounded-b-[32px] shadow-md pt-12">
+                    <TouchableOpacity onPress={() => router.back()} className="mr-4 p-1.5 bg-blue-500/50 rounded-xl">
+                        <ArrowLeft size={22} color="white" />
+                    </TouchableOpacity>
+                    <Text className="text-white font-bold text-xl flex-1">Xác nhận thông tin</Text>
+                </View>
 
-                <Card className="mb-6 bg-white rounded-3xl overflow-hidden border border-gray-100 shadow-sm">
-                    <View className={`h-2 ${jobDetails?.jobType === 'GATEIN' ? 'bg-green-500' : 'bg-orange-500'}`} />
-                    <Card.Content className="p-6">
-                        <View className="flex-row items-center mb-6">
-                            <Container size={32} color={theme.colors.primary} />
-                            <View className="ml-4">
-                                <Text className="text-gray-400 text-xs font-bold uppercase tracking-widest">Mã hiệu Container</Text>
-                                <Text className="text-2xl font-black text-gray-900">{isoCode}</Text>
+                <ScrollView className="flex-1 px-5 pt-6" contentContainerStyle={{ paddingBottom: 40 }}>
+                    {/* Thẻ thông tin rút gọn tối giản */}
+                    <View className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm mb-6">
+                        <View className="flex-row justify-between items-center mb-4">
+                            <View>
+                                <Text className="text-slate-400 text-xs font-semibold uppercase tracking-wide">Mã Container</Text>
+                                <Text className="text-2xl font-black text-blue-600 mt-1">{isoCode}</Text>
+                            </View>
+                            <View className={`px-4 py-2 rounded-2xl ${jobDetails?.jobType === 'GATEIN' ? 'bg-emerald-50' : 'bg-orange-50'}`}>
+                                <Text className={`font-bold text-xs uppercase ${jobDetails?.jobType === 'GATEIN' ? 'text-emerald-600' : 'text-orange-600'}`}>
+                                    {jobDetails?.jobType === 'GATEIN' ? 'Nhập cổng' : 'Xuất cổng'}
+                                </Text>
                             </View>
                         </View>
 
-                        <Divider className="mb-6" />
-
-                        <View className="space-y-6">
-                            <View className="flex-row items-center">
-                                <Truck size={20} color="#64748b" />
-                                <View className="ml-4">
-                                    <Text className="text-gray-400 text-xs font-bold uppercase">Biển số xe</Text>
-                                    <Text className="text-lg font-bold text-gray-800">{formatLicensePlate(jobDetails?.truckPlate) || "N/A"}</Text>
+                        <View className="gap-3 pt-2 border-t border-slate-100">
+                            <View className="flex-row justify-between items-center py-1">
+                                <View className="flex-row items-center">
+                                    <Truck size={18} color="#64748b" className="mr-2.5" />
+                                    <Text className="text-slate-500 font-medium">Biển số xe</Text>
                                 </View>
+                                <Text className="text-slate-800 font-bold text-base">
+                                    {formatLicensePlate(jobDetails?.truckPlate) || "Chưa xác định"}
+                                </Text>
                             </View>
 
-                            <View className="flex-row items-center">
-                                <Hash size={20} color="#64748b" />
-                                <View className="ml-4">
-                                    <Text className="text-gray-400 text-xs font-bold uppercase">Loại lệnh</Text>
-                                    <Text className={`text-lg font-bold ${jobDetails?.jobType === 'GATEIN' ? 'text-green-600' : 'text-orange-600'}`}>
-                                        {jobDetails?.jobType === 'GATEIN' ? 'NHẬP BÃI' : 'XUẤT BÃI'}
-                                    </Text>
+                            <View className="flex-row justify-between items-center py-1">
+                                <View className="flex-row items-center">
+                                    <Weight size={18} color="#64748b" className="mr-2.5" />
+                                    <Text className="text-slate-500 font-medium">Khối lượng hàng hóa</Text>
                                 </View>
-                            </View>
-
-                            <View className="flex-row items-center">
-                                <Weight size={20} color="#64748b" />
-                                <View className="ml-4">
-                                    <Text className="text-gray-400 text-xs font-bold uppercase">Trọng lượng (VGM)</Text>
-                                    <Text className="text-lg font-bold text-gray-800">
-                                        {jobDetails?.cargoWeight ? `${jobDetails.cargoWeight} Tấn` : "0 Tấn"}
-                                    </Text>
-                                </View>
+                                <Text className="text-slate-800 font-bold text-base">
+                                    {jobDetails?.cargoWeight ? `${jobDetails.cargoWeight} Tấn` : "Chưa có"}
+                                </Text>
                             </View>
                         </View>
-                    </Card.Content>
-                </Card>
-
-                <View className="space-y-4 mb-10">
-                    {/* Số Seal Row */}
-                    <View className="flex-row items-center space-x-2">
-                        <View className="flex-1">
-                            <TextInput
-                                label="Số Seal (Kẹp chì)"
-                                value={sealNo}
-                                onChangeText={setSealNo}
-                                mode="outlined"
-                                disabled={jobDetails?.jobType === 'GATEOUT' && jobDetails?.status === 'PENDING'}
-                                left={<TextInput.Icon icon={() => <Hash size={20} color="#64748b" />} />}
-                                className="bg-white"
-                            />
-                        </View>
-                        {!(jobDetails?.jobType === 'GATEOUT' && jobDetails?.status === 'PENDING') && (
-                            <TouchableOpacity
-                                onPress={() => setShowSealScanner(true)}
-                                className="p-4 bg-blue-50 border border-blue-100 rounded-2xl items-center justify-center h-[56px] w-[56px] mt-1.5"
-                                activeOpacity={0.75}
-                            >
-                                <ScanQrCode size={24} color={theme.colors.primary} />
-                            </TouchableOpacity>
-                        )}
                     </View>
 
-                    {/* Biển số xe Row */}
-                    {!jobDetails?.truckPlate && (
-                        <View className="flex-row items-center space-x-2">
+                    {/* Vùng nhập thông tin tối giản */}
+                    <View className="gap-4">
+                        {/* Nhập mã kẹp chì */}
+                        <View className="flex-row items-center gap-3">
                             <View className="flex-1">
                                 <TextInput
-                                    label="Biển số xe (Nhập mới)"
-                                    value={formatLicensePlate(licensePlate)}
-                                    onChangeText={(val) => setLicensePlate(val.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                                    label="Số kẹp chì"
+                                    value={sealNo}
+                                    onChangeText={setSealNo}
                                     mode="outlined"
-                                    autoCapitalize="characters"
-                                    left={<TextInput.Icon icon={() => <Truck size={20} color="#64748b" />} />}
+                                    outlineColor="#cbd5e1"
+                                    activeOutlineColor="#2563eb"
+                                    disabled={jobDetails?.jobType === 'GATEOUT' && jobDetails?.status === 'PENDING'}
+                                    left={<TextInput.Icon icon={() => <Hash size={18} color="#64748b" />} />}
                                     className="bg-white"
-                                    placeholder="VD: 51C-12345"
+                                    style={{ height: 52 }}
                                 />
                             </View>
-                            <TouchableOpacity
-                                onPress={() => setShowPlateScanner(true)}
-                                className="p-4 bg-blue-50 border border-blue-100 rounded-2xl items-center justify-center h-[56px] w-[56px] mt-1.5"
-                                activeOpacity={0.75}
-                            >
-                                <ScanQrCode size={24} color={theme.colors.primary} />
-                            </TouchableOpacity>
+                            {!(jobDetails?.jobType === 'GATEOUT' && jobDetails?.status === 'PENDING') && (
+                                <TouchableOpacity
+                                    onPress={() => setShowSealScanner(true)}
+                                    className="p-3.5 bg-blue-50 border border-blue-100 rounded-xl items-center justify-center h-[52px] w-[52px]"
+                                    activeOpacity={0.7}
+                                >
+                                    <ScanQrCode size={22} color="#2563eb" />
+                                </TouchableOpacity>
+                            )}
                         </View>
-                    )}
 
-                    <Button
-                        mode="contained"
-                        onPress={handleConfirm}
-                        loading={isSubmitting}
-                        disabled={isSubmitting}
-                        contentStyle={{ height: 60 }}
-                        className={`rounded-2xl mt-6 ${jobDetails?.jobType === 'GATEOUT' && jobDetails?.status === 'YARD_CHECKED' ? 'bg-orange-600' : 'bg-green-600'}`}
-                        labelStyle={{ fontSize: 18, fontWeight: 'bold' }}
-                    >
-                        {jobDetails?.jobType === 'GATEIN' ? 'XÁC NHẬN VÀO CỔNG' : (jobDetails?.status === 'PENDING' ? 'XÁC NHẬN VÀO CỔNG' : 'XÁC NHẬN RA CỔNG')}
-                    </Button>
+                        {/* Nhập biển số xe nếu chưa có */}
+                        {!jobDetails?.truckPlate && (
+                            <View className="flex-row items-center gap-3">
+                                <View className="flex-1">
+                                    <TextInput
+                                        label="Biển số xe (Nhập mới)"
+                                        value={formatLicensePlate(licensePlate)}
+                                        onChangeText={(val) => setLicensePlate(val.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                                        mode="outlined"
+                                        outlineColor="#cbd5e1"
+                                        activeOutlineColor="#2563eb"
+                                        autoCapitalize="characters"
+                                        left={<TextInput.Icon icon={() => <Truck size={18} color="#64748b" />} />}
+                                        className="bg-white"
+                                        placeholder="Ví dụ: 51C-12345"
+                                        style={{ height: 52 }}
+                                    />
+                                </View>
+                                <TouchableOpacity
+                                    onPress={() => setShowPlateScanner(true)}
+                                    className="p-3.5 bg-blue-50 border border-blue-100 rounded-xl items-center justify-center h-[52px] w-[52px]"
+                                    activeOpacity={0.7}
+                                >
+                                    <ScanQrCode size={22} color="#2563eb" />
+                                </TouchableOpacity>
+                            </View>
+                        )}
 
-                    <Button
-                        mode="outlined"
-                        onPress={() => router.back()}
-                        disabled={isSubmitting}
-                        className="rounded-2xl border-gray-300"
-                    >
-                        HỦY BỎ
-                    </Button>
-                </View>
-            </ScrollView>
+                        {/* Ghi nhận tình trạng vỏ (EIR) */}
+                        <View className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm mt-2">
+                            <Text className="text-slate-800 font-bold text-base mb-3">Tình trạng vỏ container</Text>
+
+                            {/* Danh sách lỗi đã thêm */}
+                            {eirs.length > 0 && (
+                                <View className="mb-4 space-y-2.5">
+                                    <Text className="text-slate-400 text-xs font-semibold uppercase tracking-wide">DANH SÁCH LỖI ĐÃ THÊM ({eirs.length})</Text>
+                                    {eirs.map((item, index) => {
+                                        const typeLabel = DAMAGE_TYPES.find(t => t.value === item.damageType)?.label || item.damageType;
+                                        return (
+                                            <View key={index} className="p-4 bg-slate-50 border border-slate-200/60 rounded-2xl mb-2.5">
+                                                <View className="flex-row items-start justify-between">
+                                                    <View className="flex-1 mr-3">
+                                                        <Text className="text-slate-800 font-black text-sm">{typeLabel}</Text>
+                                                        {item.description ? (
+                                                            <Text className="text-slate-500 text-xs mt-1 leading-5">{item.description}</Text>
+                                                        ) : null}
+                                                    </View>
+                                                    <TouchableOpacity
+                                                        onPress={() => handleRemoveEir(index)}
+                                                        className="bg-red-50 p-2 rounded-full"
+                                                    >
+                                                        <Trash2 size={16} color="#ef4444" />
+                                                    </TouchableOpacity>
+                                                </View>
+                                                {item.imageUri ? (
+                                                    <View className="mt-3.5 rounded-xl overflow-hidden h-36 border border-slate-200">
+                                                        <Image
+                                                            source={{ uri: item.imageUri }}
+                                                            style={{ width: '100%', height: '100%', resizeMode: 'cover' }}
+                                                        />
+                                                    </View>
+                                                ) : null}
+                                            </View>
+                                        );
+                                    })}
+                                </View>
+                            )}
+
+                            <Text className="text-slate-400 text-xs font-semibold mb-2">CHỌN LOẠI HỎNG HÓC ĐỂ THÊM</Text>
+                            <View className="flex-row flex-wrap gap-2 mb-4">
+                                {DAMAGE_TYPES.map((type) => {
+                                    const isSelected = currentDamageType === type.value;
+                                    return (
+                                        <TouchableOpacity
+                                            key={type.value}
+                                            onPress={() => {
+                                                setCurrentDamageType(isSelected ? '' : type.value);
+                                                if (isSelected) {
+                                                    setCurrentDescription('');
+                                                    setCurrentImageUri('');
+                                                }
+                                            }}
+                                            className={`px-3.5 py-2 rounded-2xl border ${isSelected
+                                                ? 'bg-blue-600 border-blue-600'
+                                                : 'bg-slate-50 border-slate-200'
+                                                }`}
+                                        >
+                                            <Text className={`font-bold text-xs ${isSelected ? 'text-white' : 'text-slate-600'}`}>
+                                                {type.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+
+                            {currentDamageType ? (
+                                <View className="space-y-4 pt-1 border-t border-slate-100 gap-2">
+                                    <TextInput
+                                        label="Mô tả chi tiết"
+                                        value={currentDescription}
+                                        onChangeText={setCurrentDescription}
+                                        mode="outlined"
+                                        outlineColor="#cbd5e1"
+                                        activeOutlineColor="#2563eb"
+                                        className="bg-white"
+                                        multiline
+                                        numberOfLines={2}
+                                    />
+
+                                    <View className="flex-row items-center gap-3">
+                                        <TouchableOpacity
+                                            onPress={handleTakePhoto}
+                                            className="flex-1 py-3 bg-blue-50 border border-blue-200 rounded-xl items-center justify-center flex-row"
+                                        >
+                                            <Camera size={18} color="#2563eb" />
+                                            <Text className="text-blue-600 font-bold text-xs ml-2">Chụp ảnh vỏ</Text>
+                                        </TouchableOpacity>
+
+                                        <TouchableOpacity
+                                            onPress={handleChoosePhoto}
+                                            className="flex-1 py-3 bg-slate-50 border border-slate-200 rounded-xl items-center justify-center flex-row"
+                                        >
+                                            <ImageIcon size={18} color="#64748b" />
+                                            <Text className="text-slate-600 font-bold text-xs ml-2">Chọn từ máy</Text>
+                                        </TouchableOpacity>
+                                    </View>
+
+                                    {currentImageUri ? (
+                                        <View className="relative bg-slate-100 rounded-2xl overflow-hidden h-44 border border-slate-200 mt-2">
+                                            <Image
+                                                source={{ uri: currentImageUri }}
+                                                style={{ width: '100%', height: '100%', resizeMode: 'cover' }}
+                                            />
+                                            <View className="absolute top-2 right-2 z-10">
+                                                <TouchableOpacity
+                                                    onPress={() => setCurrentImageUri('')}
+                                                    className="bg-red-500 p-2 rounded-full shadow-md"
+                                                >
+                                                    <Trash2 size={16} color="white" />
+                                                </TouchableOpacity>
+                                            </View>
+                                            <View className="absolute bottom-0 left-0 right-0 bg-black/40 py-1.5">
+                                                <Text className="text-white text-xs font-bold text-center">Xem trước ảnh vỏ container</Text>
+                                            </View>
+                                        </View>
+                                    ) : null}
+
+                                    <Button
+                                        mode="outlined"
+                                        onPress={handleAddEir}
+                                        className="rounded-xl border-blue-600 py-0.5"
+                                        labelStyle={{ color: '#2563eb', fontWeight: 'bold', fontSize: 13 }}
+                                    >
+                                        + THÊM TÌNH TRẠNG NÀY VÀO DANH SÁCH
+                                    </Button>
+                                </View>
+                            ) : null}
+                        </View>
+
+                        {/* Các nút hành động chính */}
+                        <Button
+                            mode="contained"
+                            onPress={handleConfirm}
+                            loading={loading}
+                            disabled={loading}
+                            contentStyle={{ height: 54 }}
+                            className="rounded-2xl mt-4 bg-blue-600"
+                            labelStyle={{ fontSize: 16, fontWeight: 'bold' }}
+                        >
+                            {isCheckInAction ? 'XÁC NHẬN VÀO CỔNG' : 'XÁC NHẬN RA CỔNG'}
+                        </Button>
+
+                        <Button
+                            mode="text"
+                            onPress={() => router.back()}
+                            disabled={loading}
+                            className="rounded-2xl mt-1"
+                            labelStyle={{ fontSize: 15, fontWeight: 'bold', color: '#64748b' }}
+                        >
+                            Hủy
+                        </Button>
+                    </View>
+                </ScrollView>
+            </View>
         </>
     );
 };

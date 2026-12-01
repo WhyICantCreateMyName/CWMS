@@ -7,6 +7,12 @@ import { AuthProvider, useAuthContext } from "@/context/AuthContext";
 import { setupNotificationHandler } from "@/services/NotificationHandler";
 import { registerPaperInterop } from "@/components/PaperInterop";
 
+if (__DEV__) {
+    const globalAny: any = global;
+    globalAny.XMLHttpRequest = globalAny.originalXMLHttpRequest || globalAny.XMLHttpRequest;
+    globalAny.FormData = globalAny.originalFormData || globalAny.FormData;
+}
+
 registerPaperInterop();
 SplashScreen.preventAutoHideAsync();
 

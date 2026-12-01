@@ -7,6 +7,10 @@ import { useRouter } from 'expo-router';
 import * as jobService from '@/services/jobService';
 import { startBackgroundService, stopBackgroundService } from '@/services/BackgroundService';
 import * as Location from 'expo-location';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import JobProgressTimeline from '@/components/JobProgressTimeline';
+import { useActiveJob } from '@/hooks/useActiveJob';
+import SignaturePad from '@/components/SignaturePad';
 
 type AppState = 'IDLE' | 'PENDING' | 'ACTIVE';
 
@@ -16,6 +20,12 @@ const STATUS_LABELS: Record<string, { label: string; desc: string; color: string
         desc: 'Di chuyển đến điểm đích. Nhân viên cổng/bãi sẽ xác nhận khi bạn tới nơi.',
         color: '#2563eb',
         bgColor: 'bg-blue-50',
+    },
+    PICKED_UP: {
+        label: 'ĐÃ LẤY CONTAINER',
+        desc: 'Đã lấy container thành công. Hãy di chuyển tới cổng kho để xác nhận vào bãi.',
+        color: '#10b981',
+        bgColor: 'bg-emerald-50',
     },
     GATE_CHECKED: {
         label: 'ĐÃ QUA CỔNG',
@@ -29,6 +39,12 @@ const STATUS_LABELS: Record<string, { label: string; desc: string; color: string
         color: '#f97316',
         bgColor: 'bg-orange-50',
     },
+    COMPLETED: {
+        label: 'ĐÃ HOÀN THÀNH',
+        desc: 'Lệnh đã được xếp dỡ hoàn tất tại bãi. Vui lòng ký điện tử để hoàn thành.',
+        color: '#10b981',
+        bgColor: 'bg-emerald-50',
+    },
 };
 
 const HomeScreen = () => {
@@ -36,9 +52,50 @@ const HomeScreen = () => {
     const router = useRouter();
     const { user, Logout } = useAuthContext();
     const [appState, setAppState] = useState<AppState>('IDLE');
-    const [loading, setLoading] = useState(true);
-    const [activeJob, setActiveJob] = useState<jobService.JobOrder | null>(null);
+    const { activeJob, loading, mutate: fetchActiveJob, acceptJob, pickUpJob } = useActiveJob(user?.driverInfo?.driverId);
     const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const [signatureVisible, setSignatureVisible] = useState(false);
+    const [completing, setCompleting] = useState(false);
+
+    const handleCompleteWithSignature = async (base64Png: string) => {
+        if (!activeJob?.jobId) return;
+        setSignatureVisible(false);
+        setCompleting(true);
+        try {
+            await jobService.completeJob(activeJob.jobId, base64Png);
+            fetchActiveJob();
+        } catch (err) {
+            console.error('Failed to complete job:', err);
+        } finally {
+            setCompleting(false);
+        }
+    };
+
+    const isContainerPickedUp = activeJob ? (activeJob.status !== 'PENDING' && activeJob.status !== 'IN_PROGRESS') : false;
+
+    // Sync appState dynamically based on activeJob status
+    useEffect(() => {
+        if (activeJob) {
+            if (activeJob.status === 'PENDING') {
+                setAppState('PENDING');
+            } else if (['IN_PROGRESS', 'PICKED_UP', 'GATE_CHECKED', 'YARD_CHECKED', 'COMPLETED'].includes(activeJob.status)) {
+                setAppState('ACTIVE');
+            } else {
+                setAppState('IDLE');
+            }
+        } else {
+            setAppState('IDLE');
+        }
+    }, [activeJob]);
+
+    const handlePickUpContainer = async () => {
+        if (!activeJob?.jobId) return;
+        try {
+            await pickUpJob(activeJob.jobId);
+        } catch (err) {
+            console.error('Failed to pickup container:', err);
+        }
+    };
 
     console.log("activeJob", activeJob);
 
@@ -54,38 +111,7 @@ const HomeScreen = () => {
         }
     }, [appState, user?.userId, activeJob?.jobId]);
 
-    const fetchActiveJob = useCallback(async () => {
-        if (!user?.userId) return;
-
-        try {
-            setLoading(true);
-            const jobs = await jobService.getMyActiveJobs(user.userId);
-
-            if (jobs.length > 0) {
-                const job = jobs[0];
-                setActiveJob(job);
-                if (job.status === 'PENDING') {
-                    setAppState('PENDING');
-                } else if (['IN_PROGRESS', 'GATE_CHECKED', 'YARD_CHECKED'].includes(job.status)) {
-                    setAppState('ACTIVE');
-                } else {
-                    setActiveJob(null);
-                    setAppState('IDLE');
-                }
-            } else {
-                setActiveJob(null);
-                setAppState('IDLE');
-            }
-        } catch (err) {
-            console.error('Failed to fetch jobs:', err);
-        } finally {
-            setLoading(false);
-        }
-    }, [user?.userId]);
-
     useEffect(() => {
-        fetchActiveJob();
-
         const sub1 = DeviceEventEmitter.addListener('NEW_JOB_RECEIVED', () => {
             fetchActiveJob();
         });
@@ -120,13 +146,9 @@ const HomeScreen = () => {
     const handleAccept = async () => {
         if (!activeJob) return;
         try {
-            setLoading(true);
-            await jobService.acceptJob(activeJob.jobId);
-            await fetchActiveJob();
+            await acceptJob(activeJob.jobId);
         } catch (err) {
             console.error('Accept job failed:', err);
-        } finally {
-            setLoading(false);
         }
     };
 
@@ -155,9 +177,9 @@ const HomeScreen = () => {
             </Text>
             <TouchableOpacity
                 className="mt-12 bg-white border-2 border-slate-300 px-10 py-5 rounded-3xl"
-                onPress={fetchActiveJob}
+                onPress={() => fetchActiveJob()}
             >
-                <Text className="text-slate-500 font-bold text-lg italic">LÀM MỚI (REFRESH)</Text>
+                <Text className="text-slate-500 font-bold text-lg italic">LÀM MỚI</Text>
             </TouchableOpacity>
         </View>
     );
@@ -210,10 +232,30 @@ const HomeScreen = () => {
     );
 
     const renderActiveState = () => {
-        const statusInfo = STATUS_LABELS[activeJob?.status ?? 'IN_PROGRESS'] ?? STATUS_LABELS.IN_PROGRESS;
+        let statusInfo = STATUS_LABELS[activeJob?.status ?? 'IN_PROGRESS'] ?? STATUS_LABELS.IN_PROGRESS;
+        if (activeJob?.jobType === 'GATEOUT' && activeJob?.status === 'PICKED_UP') {
+            statusInfo = {
+                label: 'ĐÃ XÁC NHẬN TẠI BÃI',
+                desc: 'Container đã được gắp lên xe. Hãy di chuyển ra cổng để hoàn tất.',
+                color: '#f97316',
+                bgColor: 'bg-orange-50',
+            };
+        } else if (activeJob?.jobType === 'GATEOUT' && activeJob?.status === 'GATE_CHECKED') {
+            statusInfo = {
+                label: 'ĐANG VẬN CHUYỂN TỚI ĐÍCH',
+                desc: 'Đã checkout qua cổng bãi. Vui lòng di chuyển đến điểm đích và ký xác nhận giao hàng.',
+                color: '#2563eb',
+                bgColor: 'bg-blue-50',
+            };
+        }
+
+        const isReadyToComplete = activeJob && (
+            (activeJob.status === 'COMPLETED' && !activeJob.ePodUrl) ||
+            (activeJob.status === 'GATE_CHECKED')
+        );
 
         return (
-            <View className="flex-1 p-4 bg-blue-900">
+            <View className="flex-1 p-4 bg-blue-900 pt-16">
                 <View className="flex-1 bg-white rounded-[40px] p-6 shadow-2xl">
                     <View className="flex-row justify-between items-start mb-6">
                         <View>
@@ -241,6 +283,59 @@ const HomeScreen = () => {
                             </Text>
                         </View>
 
+                        {/* Hiển thị vị trí bãi được chỉ định (sau khi Gate-In) */}
+                        {activeJob?.occupiedPos && (() => {
+                            try {
+                                const pos = JSON.parse(activeJob.occupiedPos);
+                                const bay = pos.bay ?? pos.Bay;
+                                const row = pos.row ?? pos.Row;
+                                const tier = pos.tier ?? pos.Tier;
+                                if (bay === undefined) return null;
+                                return (
+                                    <View className="bg-blue-50 border-2 border-blue-400 p-6 rounded-3xl space-y-2 shadow-lg shadow-blue-600/10">
+                                        <Text className="text-blue-500 font-bold uppercase text-[10px] tracking-[2px]">VỊ TRÍ HẠ BÃI CHỈ ĐỊNH</Text>
+                                        <View className="flex-row items-center space-x-3">
+                                            <View className="bg-blue-600 p-3 rounded-2xl">
+                                                <Container size={26} color="white" />
+                                            </View>
+                                            <View className="flex-1 ml-3">
+                                                <Text className="text-slate-800 font-black text-2xl">
+                                                    {activeJob.block?.blockName ? `${activeJob.block.blockName} - ` : ""}B{bay < 10 ? `0${bay}` : bay}-R{row}-T{tier}
+                                                </Text>
+                                                <Text className="text-slate-500 text-xs mt-0.5">
+                                                    Vui lòng di chuyển tới vị trí trên để tiến hành hạ hàng.
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </View>
+                                );
+                            } catch (e) {
+                                return null;
+                            }
+                        })()}
+
+                        {activeJob?.jobType === 'GATEIN' && activeJob?.status === 'IN_PROGRESS' && (
+                            <View className="bg-slate-50 p-5 rounded-3xl border border-slate-100">
+                                <Text className="text-slate-400 font-bold uppercase text-[10px] tracking-[2px] mb-3">BƯỚC 1: LẤY CONTAINER</Text>
+                                {!isContainerPickedUp ? (
+                                    <TouchableOpacity
+                                        className="bg-emerald-600 rounded-2xl py-4 flex-row items-center justify-center space-x-2 shadow-lg shadow-emerald-600/35"
+                                        onPress={handlePickUpContainer}
+                                    >
+                                        <Container size={22} color="white" />
+                                        <Text className="text-white font-black text-base uppercase tracking-wider ml-2">Xác nhận đã lấy Container</Text>
+                                    </TouchableOpacity>
+                                ) : (
+                                    <View className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl flex-row items-center">
+                                        <CheckCircle2 size={24} color="#10b981" />
+                                        <Text className="text-emerald-800 font-bold text-sm ml-3 flex-1">
+                                            Đã xác nhận lấy container thành công! Hãy di chuyển tới cổng kho.
+                                        </Text>
+                                    </View>
+                                )}
+                            </View>
+                        )}
+
                         {/* Route Journey Card */}
                         <View className="bg-slate-50 p-6 rounded-3xl border border-slate-100">
                             <Text className="text-slate-400 font-bold uppercase text-[10px] tracking-[2px] mb-4">HÀNH TRÌNH VẬN CHUYỂN</Text>
@@ -248,7 +343,7 @@ const HomeScreen = () => {
                                 <View className="flex-row items-start">
                                     <View className="w-3 h-3 rounded-full bg-emerald-500 mt-1.5 mr-3" />
                                     <View className="flex-1">
-                                        <Text className="text-slate-400 text-xs uppercase font-semibold">Điểm bốc hàng (Start)</Text>
+                                        <Text className="text-slate-400 text-xs uppercase font-semibold">Điểm bốc hàng</Text>
                                         <Text className="text-slate-800 font-black text-base mt-0.5">{activeJob?.startName || "—"}</Text>
                                         {activeJob?.startLat && activeJob?.startLng && (
                                             <Text className="text-slate-400 text-xs mt-0.5">GPS: {activeJob.startLat.toFixed(5)}, {activeJob.startLng.toFixed(5)}</Text>
@@ -259,7 +354,7 @@ const HomeScreen = () => {
                                 <View className="flex-row items-start">
                                     <View className="w-3 h-3 rounded-full bg-rose-500 mt-1.5 mr-3" />
                                     <View className="flex-1">
-                                        <Text className="text-slate-400 text-xs uppercase font-semibold">Điểm hạ hàng (Destination)</Text>
+                                        <Text className="text-slate-400 text-xs uppercase font-semibold">Điểm hạ hàng</Text>
                                         <Text className="text-slate-800 font-black text-base mt-0.5">{activeJob?.endName || "—"}</Text>
                                         {activeJob?.endLat && activeJob?.endLng && (
                                             <Text className="text-slate-400 text-xs mt-0.5">GPS: {activeJob.endLat.toFixed(5)}, {activeJob.endLng.toFixed(5)}</Text>
@@ -287,7 +382,7 @@ const HomeScreen = () => {
                                         });
                                     }}
                                 >
-                                    <Text className="text-white font-bold text-sm uppercase tracking-wide">Dẫn đường (Bản đồ nội bộ)</Text>
+                                    <Text className="text-white font-bold text-sm uppercase tracking-wide">Dẫn đường</Text>
                                 </TouchableOpacity>
                             )}
                         </View>
@@ -295,18 +390,36 @@ const HomeScreen = () => {
                         {/* Progress Steps */}
                         <View className="bg-slate-50 p-5 rounded-3xl border border-slate-100">
                             <Text className="text-slate-400 font-bold uppercase text-[10px] tracking-[2px] mb-4">TIẾN TRÌNH XÁC THỰC</Text>
-                            {renderProgressStep('Tài xế nhận lệnh', true)}
-                            {renderProgressStep(
-                                activeJob?.jobType === 'GATEOUT' ? 'Bãi xác nhận gắp' : 'Cổng xác nhận',
-                                activeJob?.status === 'GATE_CHECKED' || activeJob?.status === 'YARD_CHECKED' || activeJob?.status === 'COMPLETED'
-                            )}
-                            {renderProgressStep(
-                                activeJob?.jobType === 'GATEOUT' ? 'Cổng xác nhận ra' : 'Bãi xác nhận xếp',
-                                activeJob?.status === 'COMPLETED'
+                            {activeJob && (
+                                <JobProgressTimeline job={activeJob} />
                             )}
                         </View>
 
-                        {activeJob?.jobType === 'GATEOUT' && activeJob.status === 'YARD_CHECKED' && (
+                        {/* Sign and Complete Section */}
+                        {isReadyToComplete && (
+                            <View className="bg-emerald-50 p-6 rounded-3xl border-2 border-emerald-400 space-y-3 shadow-lg shadow-emerald-600/10">
+                                <Text className="text-emerald-600 font-bold uppercase text-[10px] tracking-[2px]">HOÀN THÀNH VẬN CHUYỂN</Text>
+                                <Text className="text-slate-700 text-sm mb-2">
+                                    Vui lòng thực hiện ký chữ ký điện tử xác nhận đã hoàn thành công việc.
+                                </Text>
+                                <TouchableOpacity
+                                    className="bg-emerald-600 rounded-2xl py-4 flex-row items-center justify-center space-x-2 shadow-lg shadow-emerald-600/35"
+                                    onPress={() => setSignatureVisible(true)}
+                                    disabled={completing}
+                                >
+                                    {completing ? (
+                                        <ActivityIndicator color="white" />
+                                    ) : (
+                                        <>
+                                            <CheckCircle2 size={22} color="white" />
+                                            <Text className="text-white font-black text-base uppercase tracking-wider ml-2">Ký xác nhận hoàn thành</Text>
+                                        </>
+                                    )}
+                                </TouchableOpacity>
+                            </View>
+                        )}
+
+                        {activeJob?.jobType === 'GATEOUT' && activeJob.status === 'PICKED_UP' && (
                             <View className="bg-orange-50 p-6 rounded-3xl border border-orange-100 flex-row items-center justify-between">
                                 <View className="flex-1">
                                     <Text className="text-orange-600 font-bold uppercase text-[10px] tracking-[1px] mb-1">DẪN ĐƯỜNG</Text>
@@ -355,6 +468,12 @@ const HomeScreen = () => {
             {appState === 'IDLE' && renderIdleState()}
             {appState === 'PENDING' && renderPendingState()}
             {appState === 'ACTIVE' && renderActiveState()}
+            
+            <SignaturePad
+                visible={signatureVisible}
+                onClose={() => setSignatureVisible(false)}
+                onSave={handleCompleteWithSignature}
+            />
         </View>
     );
 };

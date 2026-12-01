@@ -40,7 +40,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }: any) =>
     return BackgroundFetch.BackgroundFetchResult.NewData;
 });
 
-export const startBackgroundService = async (userId: string, jobId: string) => {
+export const startBackgroundService = async (userId?: string | null, jobId?: string | null) => {
     if (!userId || !jobId) return;
 
     try {

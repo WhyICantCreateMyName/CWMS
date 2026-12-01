@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 const TRACKER_BASE_URL = 'https://tracker.thanhcanghaiphong.online';
 
 interface LocationPayload {
@@ -22,27 +24,23 @@ class LocationService {
         }
 
         try {
-            const response = await fetch(`${TRACKER_BASE_URL}/locations/${this.userId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    ...data,
-                    timestamp: new Date().toISOString()
-                })
+            await axios.post(`${TRACKER_BASE_URL}/locations/${this.userId}`, {
+                ...data,
+                timestamp: new Date().toISOString()
             });
-
-            if (!response.ok) {
-                // console.warn(`[Location] Server returned ${response.status}`);
-            } else {
-                // console.log(`[Location] 🚀 Sent → Lat: ${data.lat}, Lng: ${data.lng}`);
-            }
         } catch (err: any) {
-            console.error('[Location] POST error:', err?.message ?? err);
+            if (err.response) {
+                console.error('[Location] Response error status:', err.response.status);
+                console.error('[Location] Response error data:', err.response.data);
+            } else if (err.request) {
+                console.error('[Location] Request failed. Request details:', JSON.stringify(err.request));
+            } else {
+                console.error('[Location] Error message:', err.message);
+            }
         }
     }
 
     disconnect() {
-        // No-op, kept for API compatibility with BackgroundService
     }
 }
 

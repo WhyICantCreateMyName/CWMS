@@ -12,6 +12,15 @@ export interface User {
         roleId: number;
         roleName: string;
     };
+    driverInfo?: {
+        driverId: string;
+        isInternal: boolean;
+        userId?: string;
+        fullName?: string;
+        phone?: string;
+        idNumber?: string;
+        vehicleId?: number;
+    }
 }
 
 export interface LoginRequest {
