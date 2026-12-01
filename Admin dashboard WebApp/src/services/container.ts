@@ -1,0 +1,46 @@
+import constants from '@/constants';
+import { ContainerInterface } from '@/types';
+import axios from './axios';
+
+export const getContainers = async (queryParams: ContainerInterface.ContainerQueryParams) => {
+    let query = '/container?';
+    if (queryParams.page) query += `page=${queryParams.page}&`;
+    if (queryParams.keyword) query += `keyword=${queryParams.keyword}&`;
+    if (queryParams.status) query += `status=${queryParams.status}&`;
+    query += `limit=${queryParams.limit || constants.limit}`;
+
+    return await axios({
+        method: 'GET',
+        url: query,
+    });
+};
+
+export const getContainerById = async (isoCode: string) => {
+    return await axios({
+        method: 'GET',
+        url: `/container/${isoCode}`,
+    });
+};
+
+export const createContainer = async (data: ContainerInterface.CreateContainer) => {
+    return await axios({
+        method: 'POST',
+        url: '/container',
+        data,
+    });
+};
+
+export const updateContainer = async (isoCode: string, data: ContainerInterface.UpdateContainer) => {
+    return await axios({
+        method: 'PUT',
+        url: `/container/${isoCode}`,
+        data,
+    });
+};
+
+export const deleteContainer = async (isoCode: string) => {
+    return await axios({
+        method: 'DELETE',
+        url: `/container/${isoCode}`,
+    });
+};
